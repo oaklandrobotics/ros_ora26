@@ -176,11 +176,19 @@ void NavigationManager::setNavigation(NavigationMode navigation_mode)
     case NavigationMode::GPS:
       active_navigation_ = gps_navigation_.get();
       navigation_mode_ = NavigationMode::GPS;
+      RCLCPP_INFO(
+        this->get_logger(),
+        "Using GPS based navigation"
+      );
       break;
 
     case NavigationMode::Velocity:
       active_navigation_ = velocity_navigation_.get();
       navigation_mode_ = NavigationMode::Velocity;
+      RCLCPP_INFO(
+        this->get_logger(),
+        "Using velocity based navigation"
+      );
       break;
 
     default:

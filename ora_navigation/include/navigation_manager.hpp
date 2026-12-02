@@ -24,12 +24,13 @@
 #include "std_srvs/srv/trigger.hpp"
 #include "action_msgs/srv/cancel_goal.hpp"
 #include "ora_interfaces/srv/navigation_info.hpp"
+#include "ora_interfaces/srv/set_navigation.hpp"
 
 #include "../include/navigation.hpp"
 #include "../include/gps_navigation.hpp"
 #include "../include/velocity_navigation.hpp"
 
-enum NavigationMode
+enum class NavigationMode : uint8_t
 {
   GPS,
   Velocity,
@@ -96,6 +97,11 @@ private:
     std::shared_ptr<std_srvs::srv::Trigger::Response> response
   );
 
+  void setNavigationModeCallback(
+    const std::shared_ptr<ora_interfaces::srv::SetNavigation::Request> request,
+    std::shared_ptr<ora_interfaces::srv::SetNavigation::Response> response
+  );
+
   // Publisher
   rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr twist_publisher_;
 
@@ -113,6 +119,7 @@ private:
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr reset_auton_srv_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr set_course_srv_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr reload_waypoint_srv_;
+  rclcpp::Service<ora_interfaces::srv::SetNavigation>::SharedPtr set_navigation_mode_srv_;
 
   rclcpp::Service<ora_interfaces::srv::NavigationInfo>::SharedPtr get_navigation_info_srv_;
 

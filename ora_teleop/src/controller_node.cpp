@@ -1,5 +1,7 @@
 #include "../include/controller_node.hpp"
 
+using SetNavReq = ora_interfaces::srv::SetNavigation::Request;
+
 ControllerNode::ControllerNode() : Node("controller_node")
 {
   // Initialize Subscriber and assign Callback
@@ -13,12 +15,24 @@ ControllerNode::ControllerNode() : Node("controller_node")
   );
 
   // Initialize Service Clients
-  set_auton_client_ = this->create_client<std_srvs::srv::SetBool>("navigation/set_auton");
-  reset_nav_client_ = this->create_client<std_srvs::srv::Trigger>("navigation/reset_auton");
-  set_estop_client_ = this->create_client<std_srvs::srv::SetBool>("estop");
-  set_course_client_ = this->create_client<std_srvs::srv::SetBool>("navigation/set_course");
-  reload_waypoint_client_ = this->create_client<std_srvs::srv::Trigger>("navigation/reload_waypoint");
-
+  set_auton_client_ = this->create_client<std_srvs::srv::SetBool>(
+    "navigation/set_auton"
+  );
+  reset_nav_client_ = this->create_client<std_srvs::srv::Trigger>(
+    "navigation/reset_auton"
+  );
+  set_estop_client_ = this->create_client<std_srvs::srv::SetBool>(
+    "estop"
+  );
+  set_course_client_ = this->create_client<std_srvs::srv::SetBool>(
+    "navigation/set_course"
+  );
+  reload_waypoint_client_ = this->create_client<std_srvs::srv::Trigger>(
+    "navigation/reload_waypoint"
+  );
+  set_navigation_mode_client_ = this->create_client<ora_interfaces::srv::SetNavigation>(
+    "navigation/set_navigation_mode"
+  );
 
   RCLCPP_INFO(
     this->get_logger(),
@@ -36,6 +50,8 @@ void ControllerNode::joyCallback(sensor_msgs::msg::Joy::SharedPtr msg)
     const bool set_estop_now = msg->buttons[k_set_estop_button_];
     const bool set_course_now = msg->buttons[k_set_course_button_];
     const bool reload_waypoint_now = msg->buttons[k_reload_waypoint_button_];
+    const int8_t set_nav_mode_now = static_cast<int8_t>(msg->axes[k_set_nav_mode_axis_]);
+
 
     // Set autonomous state
     if (set_auton_now && !set_auton_pressed_)
@@ -63,9 +79,18 @@ void ControllerNode::joyCallback(sensor_msgs::msg::Joy::SharedPtr msg)
     
     // Set active course
     if (reload_waypoint_now && !reload_waypoint_pressed_)
+    {
+      reloadWaypoint();
+    }
+
+    // Update the current navigation mode
+    if (set_nav_mode_now != set_nav_mode_pressed_)
+    {
+      if (set_nav_mode_now != 0)
       {
-        reloadWaypoint();
+        setNavigationMode(set_nav_mode_now);
       }
+    }
 
     // Store the state of the button for rising edge logic
     set_auton_pressed_ = set_auton_now;
@@ -73,6 +98,7 @@ void ControllerNode::joyCallback(sensor_msgs::msg::Joy::SharedPtr msg)
     set_estop_pressed_ = set_estop_now;
     set_course_pressed_ = set_course_now;
     reload_waypoint_pressed_ = reload_waypoint_now;
+    set_nav_mode_pressed_ = set_nav_mode_now;
   }
 }
 
@@ -201,6 +227,45 @@ void ControllerNode::reloadWaypoint()
   auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
 
   reload_waypoint_client_->async_send_request(request);
+}
+
+void ControllerNode::setNavigationMode(int8_t iter)
+{
+  RCLCPP_INFO(
+    this->get_logger(),
+    "Navigation mode pressed to iterate %s through modes",
+    (iter == 1 ? "up" : "down")
+  );
+
+  // Check that the mode is within bounds
+  int8_t new_mode = static_cast<int8_t>(nav_mode_) + iter;
+
+  if (new_mode < SetNavReq::GPS || new_mode > SetNavReq::VELOCITY)
+  {
+    RCLCPP_INFO(
+      this->get_logger(),
+      "Invalid navigation mode requested."
+    );
+
+    return;
+  }
+
+  nav_mode_ = static_cast<uint8_t>(new_mode);
+
+  if (!set_navigation_mode_client_->service_is_ready())
+  {
+    RCLCPP_WARN(
+      this->get_logger(),
+      "set_navigation_mode service is not ready yet"
+    );
+
+    return;
+  }
+
+  auto request = std::make_shared<SetNavReq>();
+  request->mode = nav_mode_;
+
+  set_navigation_mode_client_->async_send_request(request);
 }
 
 /**

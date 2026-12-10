@@ -96,6 +96,17 @@ NavigationManager::NavigationManager() : Node("navigation_manager")
     }
   );
 
+  set_navigation_mode_srv_ = this->create_service<ora_interfaces::srv::SetNavigation>(
+    "navigation/set_navigation_mode",
+    [this](
+      const std::shared_ptr<ora_interfaces::srv::SetNavigation::Request> request,
+      std::shared_ptr<ora_interfaces::srv::SetNavigation::Response> response
+    )
+    {
+      setNavigationModeCallback(request, response);
+    }
+  );
+
   // Service Client
   from_ll_client_ = this->create_client<fusioncore_ros::srv::FromLL>("/fromLL");
 
@@ -165,11 +176,19 @@ void NavigationManager::setNavigation(NavigationMode navigation_mode)
     case NavigationMode::GPS:
       active_navigation_ = gps_navigation_.get();
       navigation_mode_ = NavigationMode::GPS;
+      RCLCPP_INFO(
+        this->get_logger(),
+        "Using GPS based navigation"
+      );
       break;
 
     case NavigationMode::Velocity:
       active_navigation_ = velocity_navigation_.get();
       navigation_mode_ = NavigationMode::Velocity;
+      RCLCPP_INFO(
+        this->get_logger(),
+        "Using velocity based navigation"
+      );
       break;
 
     default:
@@ -304,6 +323,23 @@ void NavigationManager::reloadWaypointCallback(
 
   response->success = true;
   response->message = "Navigation Reload Waypoints.";
+}
+
+void NavigationManager::setNavigationModeCallback(
+  const std::shared_ptr<ora_interfaces::srv::SetNavigation::Request> request,
+  std::shared_ptr<ora_interfaces::srv::SetNavigation::Response> response
+)
+{
+  NavigationMode mode = static_cast<NavigationMode>(request->mode);
+
+  setNavigation(mode);
+
+  std::string mode_string = (mode == NavigationMode::GPS) ? "GPS"
+                          : (mode == NavigationMode::Velocity) ? "Velocity"
+                          : "Position";
+
+  response->success = true;
+  response->message = "Set navigation mode to " + mode_string;
 }
 
 int main(int argc, char** argv)

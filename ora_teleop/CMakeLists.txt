@@ -10,11 +10,12 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
+find_package(ora_interfaces REQUIRED)
 
 add_executable(controller_node src/controller_node.cpp)
 ament_target_dependencies(
   controller_node
-  rclcpp sensor_msgs std_srvs
+  rclcpp sensor_msgs std_srvs ora_interfaces
 )
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)

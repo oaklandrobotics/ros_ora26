@@ -1,0 +1,58 @@
+launch:
+# Launch Arguments
+- arg:
+    name: "use_sim_time"
+    default: "True"
+- arg:
+    name: "params_file"
+    default: "ekf_with_gps.yaml"
+
+# Launch Nodes
+- node:
+    pkg: "robot_localization"
+    exec: "navsat_transform_node"
+    name: "navsat_transform"
+    output: "screen"
+    param:
+    - from: "$(find-pkg-share ora_navigation)/config/$(var params_file)"
+    remap:
+    - from: "imu"
+      to: "esp/imu"
+    - from: "gps/fix"
+      to: "gnss/fix"
+    - from: "gps/filtered"
+      to: "gnss/filtered"
+    - from: "odometry/gps"
+      to: "odometry/gnss"
+    - from: "odometry/filtered"
+      to: "odometry/global"
+
+- node:
+    pkg: "robot_localization"
+    exec: "ekf_node"
+    name: "ekf_filter_node_map"
+    output: "screen"
+    param:
+    - from: "$(var params_file)"
+    - name: "use_sim_time"
+      value: "$(var use_sim_time)"
+    remap:
+    - from: "odometry/filtered"
+      to: "odometry/global"
+    - from: "/set_pose"
+      to: "/initial_pose"
+
+- node:
+    pkg: "robot_localization"
+    exec: "ekf_node"
+    name: "ekf_filter_node_odom"
+    output: "screen"
+    param:
+    - from: "$(var params_file)"
+    - name: "use_sim_time"
+      value: "$(var use_sim_time)"
+    remap:
+    - from: "odometry/filtered"
+      to: "odometry/global"
+    - from: "/set_pose"
+      to: "/initial_pose"

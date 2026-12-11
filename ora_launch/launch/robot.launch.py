@@ -23,7 +23,7 @@ def generate_launch_description():
   rviz_config = LaunchConfiguration('rviz_config')
   world_name = LaunchConfiguration('world_name')
   joy_config = LaunchConfiguration('joy_config')
-  fusioncore_config = LaunchConfiguration('fusioncore_config')
+  localization_config = LaunchConfiguration('localization_config')
 
   declare_use_sim_time = DeclareLaunchArgument(
     'use_sim_time',
@@ -55,10 +55,10 @@ def generate_launch_description():
     description='Joystick config file'
   )
 
-  declare_fusioncore_config = DeclareLaunchArgument(
-    'fusioncore_config',
-    default_value='fusioncore_config.yaml',
-    description='FusionCore config file'
+  declare_localization_config = DeclareLaunchArgument(
+    'localization_config',
+    default_value='localization_config.yaml',
+    description='Localization config file'
   )
 
   robot_description = ParameterValue(
@@ -176,7 +176,8 @@ def generate_launch_description():
       ])
     ),
     launch_arguments={
-      'use_sim_time': use_sim_time
+      'use_sim_time': use_sim_time,
+      'localization_params_file': localization_config
     }.items()
   )
 
@@ -243,7 +244,8 @@ def generate_launch_description():
         'controllers_default_state': 'inactive',
         'check_period_sec': 1.0
       }
-    ]
+    ],
+    condition=UnlessCondition(use_sim_time)
   )
 
   edge_detection_node = Node(
@@ -274,22 +276,6 @@ def generate_launch_description():
     ]
   )
 
-  localization_prereq_node = Node(
-    package='ora_launch',
-    executable='wait_for_prereqs.py',
-    name='localization_prereq',
-    output='screen',
-    parameters=[
-      {
-        'required_topics': [
-          '/esp/imu',
-          '/diff_cont/odom',
-          '/gnss/fix'
-        ]
-      }
-    ]
-  )
-
   nav_prereq_node = Node(
     package='ora_launch',
     executable='wait_for_prereqs.py',
@@ -298,12 +284,10 @@ def generate_launch_description():
     parameters=[
       {
         'required_topics': [
-          '/fusion/odom',
-          '/fusion/pose',
+          '/esp/imu',
+          '/diff_cont/odom',
+          '/gnss/fix',
           '/scan_filtered'
-        ],
-        'required_transforms': [
-          'odom:base_link'
         ]
       }
     ]
@@ -318,16 +302,6 @@ def generate_launch_description():
       on_exit=[
         LogInfo(msg='Starting scan filter'),
         filter_launch
-      ]
-    )
-  )
-
-  localization_launch_event = RegisterEventHandler(
-    OnProcessExit(
-      target_action=localization_prereq_node,
-      on_exit=[
-        LogInfo(msg='Starting fusioncore'),
-        fusioncore_launch
       ]
     )
   )
@@ -348,7 +322,7 @@ def generate_launch_description():
     declare_rviz_config,
     declare_world_name,
     declare_joy_config,
-    declare_fusioncore_config,
+    declare_localization_config,
 
     # Generic
     rsp_launch,
@@ -374,11 +348,9 @@ def generate_launch_description():
 
     # Prerequisite Nodes
     filter_prereq_node,
-    localization_prereq_node,
     nav_prereq_node,
 
     # Launch Events on Prereq Exit
     filter_launch_event,
-    localization_launch_event,
     nav_launch_event
   ])

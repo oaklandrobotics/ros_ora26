@@ -1,10 +1,20 @@
 launch:
 # Launch Arguments
 - arg:
+    name: "localization_params_file"
+    default: "ekf_with_gps.yaml"
     name: "use_sim_time"
-    default: "true"
+    default: "True"
 
 # Launch Nodes
+- include:
+    file: "$(find-pkg-share ora_navigation)/launch/localization.launch.yaml"
+    arg:
+      - name: "params_file"
+        value: "$(find-pkg-share ora_navigation)/config/$(var localization_params_file)"
+      - name: "use_sim_time"
+        value: "$(var use_sim_time)"
+
 - include:
     file: "$(find-pkg-share ora_navigation)/launch/ora_nav2_bringup.launch.py"
     arg:

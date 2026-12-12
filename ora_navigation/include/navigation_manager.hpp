@@ -13,10 +13,9 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
 
-#include "fusioncore_ros/srv/from_ll.hpp"
+#include "robot_localization/srv/from_ll.hpp"
 #include "geographic_msgs/msg/geo_point.hpp"
 #include "geometry_msgs/msg/point.hpp"
-#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 
 #include "geometry_msgs/msg/twist_stamped.hpp"
 
@@ -68,7 +67,7 @@ private:
 
   // Subscriber Callbacks
   void poseCallback(
-    const geometry_msgs::msg::PoseWithCovarianceStamped msg
+    const nav_msgs::msg::Odometry msg
   );
 
   // Service Callbacks
@@ -109,10 +108,10 @@ private:
   rclcpp::TimerBase::SharedPtr update_timer_;
 
   // Subscriber
-  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr pose_sub_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr pose_sub_;
 
   // Service Client
-  rclcpp::Client<fusioncore_ros::srv::FromLL>::SharedPtr from_ll_client_;
+  rclcpp::Client<robot_localization::srv::FromLL>::SharedPtr from_ll_client_;
 
   // Services
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr set_auton_srv_;

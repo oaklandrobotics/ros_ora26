@@ -157,18 +157,6 @@ def generate_launch_description():
     condition=UnlessCondition(use_sim_time)
   )
 
-  # fusioncore
-  fusioncore_launch = IncludeLaunchDescription(
-    AnyLaunchDescriptionSource(
-      PathJoinSubstitution([
-        FindPackageShare('ora_launch'), 'launch', 'fusioncore.launch.py',
-      ])
-    ),
-    launch_arguments={
-      'use_sim_time': use_sim_time
-    }.items()
-  )
-
   nav_launch = IncludeLaunchDescription(
     AnyLaunchDescriptionSource(
       PathJoinSubstitution([

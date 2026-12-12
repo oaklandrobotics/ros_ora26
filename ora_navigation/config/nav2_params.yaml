@@ -1,12 +1,10 @@
-# nav2_params.yaml: FusionCore + Nav2 reference configuration
-
 # ── Behaviour Tree Navigator ──────────────────────────────────────────────────
 bt_navigator:
   ros__parameters:
     use_sim_time: false
-    global_frame: odom
+    global_frame: map
     robot_base_frame: base_link
-    odom_topic: /fusion/odom         # must point to FusionCore's odometry output
+    odom_topic: /odometry/local # robot_localization's odom output
     bt_loop_duration: 10
     default_server_timeout: 20
     default_nav_to_pose_bt_xml: "/opt/ros/jazzy/share/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_and_recovery.xml"
@@ -29,10 +27,10 @@ planner_server:
       allow_unknown: true     # plan through unexplored space (GPS-nav, no lidar map needed)
 
 # ── Controller Server (RPP) ───────────────────────────────────────────────────
-# 
 controller_server:
   ros__parameters:
     use_sim_time: false
+    odom_topic: /odometry/local
     enable_stamped_cmd_vel: true
     controller_frequency: 20.0
     min_x_velocity_threshold: 0.001
@@ -89,7 +87,7 @@ velocity_smoother:
     smoothing_frequency: 20.0
     scale_velocities: false
     feedback: "OPEN_LOOP"
-    odom_topic: /fusion/odom
+    odom_topic: /odometry/localF # robot_localizations odom output
     odom_duration: 0.1
     deadband_velocity: [0.0, 0.0, 0.0]
     velocity_timeout: 1.0
@@ -178,7 +176,7 @@ global_costmap:
       use_sim_time: false
       update_frequency: 2.0
       publish_frequency: 1.0
-      global_frame: odom
+      global_frame: map
       robot_base_frame: base_link
       rolling_window: true
       width: 80
@@ -268,7 +266,7 @@ behavior_server:
     spin:
       plugin: "nav2_behaviors::Spin"
     local_frame: odom
-    global_frame: odom
+    global_frame: map
     robot_base_frame: base_link
     transform_tolerance: 0.1
     simulate_ahead_time: 2.0

@@ -11,7 +11,7 @@ launch:
     file: "$(find-pkg-share ora_navigation)/launch/localization.launch.yaml"
     arg:
       - name: "params_file"
-        value: "$(find-pkg-share ora_navigation)/config/$(var localization_params_file)"
+        value: "$(var localization_params_file)"
       - name: "use_sim_time"
         value: "$(var use_sim_time)"
 

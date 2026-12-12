@@ -15,6 +15,8 @@ launch:
     output: "screen"
     param:
     - from: "$(find-pkg-share ora_navigation)/config/$(var params_file)"
+    - name: "use_sim_time"
+      value: "$(var use_sim_time)"
     remap:
     - from: "imu"
       to: "esp/imu"
@@ -33,7 +35,7 @@ launch:
     name: "ekf_filter_node_map"
     output: "screen"
     param:
-    - from: "$(var params_file)"
+    - from: "$(find-pkg-share ora_navigation)/config/$(var params_file)"
     - name: "use_sim_time"
       value: "$(var use_sim_time)"
     remap:
@@ -48,11 +50,11 @@ launch:
     name: "ekf_filter_node_odom"
     output: "screen"
     param:
-    - from: "$(var params_file)"
+    - from: "$(find-pkg-share ora_navigation)/config/$(var params_file)"
     - name: "use_sim_time"
       value: "$(var use_sim_time)"
     remap:
     - from: "odometry/filtered"
-      to: "odometry/global"
+      to: "odometry/local"
     - from: "/set_pose"
       to: "/initial_pose"

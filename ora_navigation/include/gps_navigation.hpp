@@ -13,7 +13,7 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
 
-#include "fusioncore_ros/srv/from_ll.hpp"
+#include "robot_localization/srv/from_ll.hpp"
 #include "geographic_msgs/msg/geo_point.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
@@ -34,7 +34,7 @@ public:
   GpsNavigation(
     rclcpp::Logger logger,
     rclcpp::Clock::SharedPtr clock,
-    rclcpp::Client<fusioncore_ros::srv::FromLL>::SharedPtr from_ll_client,
+    rclcpp::Client<robot_localization::srv::FromLL>::SharedPtr from_ll_client,
     rclcpp_action::Client<NavigateToPose>::SharedPtr nav_to_pose_client,
     std::string waypoint_file_path
   );
@@ -52,7 +52,7 @@ public:
   void resetNavigation() override;
 
   // Navigation Information Interfaces
-  void updatePose(const geometry_msgs::msg::PoseWithCovarianceStamped pose);
+  void updatePose(const geometry_msgs::msg::PoseWithCovariance pose);
   void setCourse(const bool is_practice_course);
   const NavigationState getNavigationState();
   void initialize();
@@ -82,7 +82,7 @@ private:
   std::vector<geometry_msgs::msg::Point> localized_waypoints_;
 
   // Track last known pose
-  geometry_msgs::msg::PoseWithCovarianceStamped last_known_pose_;
+  geometry_msgs::msg::PoseWithCovariance last_known_pose_;
 
   // Track auton state
   bool enable_follower_ = false;
@@ -97,7 +97,7 @@ private:
 
   void fromLLCallback(
     geographic_msgs::msg::GeoPoint waypoint,
-    rclcpp::Client<fusioncore_ros::srv::FromLL>::SharedFuture future_response
+    rclcpp::Client<robot_localization::srv::FromLL>::SharedFuture future_response
   );
 
   // Action Callbacks
@@ -119,7 +119,7 @@ private:
   );
 
   // Service Client
-  rclcpp::Client<fusioncore_ros::srv::FromLL>::SharedPtr from_ll_client_;
+  rclcpp::Client<robot_localization::srv::FromLL>::SharedPtr from_ll_client_;
 
   // Action Client
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_to_pose_client_;

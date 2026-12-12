@@ -30,10 +30,10 @@ NavigationManager::NavigationManager() : Node("navigation_manager")
   );
 
   // Subscriber and callback
-  pose_sub_ = this->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
-    "/fusion/pose", 20,
+  pose_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
+    "/odometry/global", 20,
     [this](
-      const geometry_msgs::msg::PoseWithCovarianceStamped msg
+      const nav_msgs::msg::Odometry msg
     )
     {
       poseCallback(msg);
@@ -108,7 +108,7 @@ NavigationManager::NavigationManager() : Node("navigation_manager")
   );
 
   // Service Client
-  from_ll_client_ = this->create_client<fusioncore_ros::srv::FromLL>("/fromLL");
+  from_ll_client_ = this->create_client<robot_localization::srv::FromLL>("/fromLL");
 
   // Action Client
   nav_to_pose_client_ = rclcpp_action::create_client<NavigateToPose>(this, "/navigate_to_pose");
@@ -208,9 +208,9 @@ void NavigationManager::updateTimerCallback()
   }
 }
 
-void NavigationManager::poseCallback(const geometry_msgs::msg::PoseWithCovarianceStamped msg)
+void NavigationManager::poseCallback(const nav_msgs::msg::Odometry msg)
 {
-  gps_navigation_->updatePose(msg);
+  gps_navigation_->updatePose(msg.pose);
 }
 
 /**

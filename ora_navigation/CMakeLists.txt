@@ -12,7 +12,7 @@ find_package(rclcpp_action REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
-find_package(fusioncore_ros REQUIRED)
+find_package(robot_localization REQUIRED)
 find_package(geographic_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
@@ -27,7 +27,7 @@ add_executable(navigation_manager
 ament_target_dependencies(navigation_manager
   rclcpp rclcpp_action ament_index_cpp std_msgs std_srvs  geographic_msgs geometry_msgs
   nav2_msgs ora_interfaces
-  fusioncore_ros
+  robot_localization
 )
 
 target_link_libraries(navigation_manager

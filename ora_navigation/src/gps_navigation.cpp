@@ -6,7 +6,7 @@ using namespace std::chrono_literals;
 GpsNavigation::GpsNavigation(
   rclcpp::Logger logger,
   rclcpp::Clock::SharedPtr clock,
-  rclcpp::Client<fusioncore_ros::srv::FromLL>::SharedPtr from_ll_client,
+  rclcpp::Client<robot_localization::srv::FromLL>::SharedPtr from_ll_client,
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_to_pose_client,
   std::string waypoint_file_path
 ) : Navigation(logger, clock), 
@@ -77,7 +77,7 @@ void GpsNavigation::loadWaypoints(
 }
 
 /**
- * Use the `/fromLL` service from `fusioncore_ros` to
+ * Use the `/fromLL` service from `robot_localization` to
  * transform a waypoint from GPS to the local coordinate system
  */
 void GpsNavigation::transformNextWaypoint()
@@ -109,13 +109,13 @@ void GpsNavigation::transformNextWaypoint()
 
   const auto waypoint = selected_waypoints_[waypoint_transform_index_];
 
-  auto request = std::make_shared<fusioncore_ros::srv::FromLL::Request>();
+  auto request = std::make_shared<robot_localization::srv::FromLL::Request>();
   request->ll_point = waypoint;
 
   from_ll_client_->async_send_request(
     request,
     [this, waypoint](
-      rclcpp::Client<fusioncore_ros::srv::FromLL>::SharedFuture future_response
+      rclcpp::Client<robot_localization::srv::FromLL>::SharedFuture future_response
     )
     {
       fromLLCallback(waypoint, future_response);
@@ -126,7 +126,7 @@ void GpsNavigation::transformNextWaypoint()
 /**
  * 
  */
-void GpsNavigation::updatePose(const geometry_msgs::msg::PoseWithCovarianceStamped pose)
+void GpsNavigation::updatePose(const geometry_msgs::msg::PoseWithCovariance pose)
 {
 
   last_known_pose_ = pose;
@@ -163,7 +163,7 @@ const GpsNavigation::NavigationState GpsNavigation::getNavigationState()
 void GpsNavigation::addStartingWaypoint()
 {
   // Last known pose is good for starting pose
-  auto starting_pose = this->last_known_pose_.pose.pose;
+  auto starting_pose = this->last_known_pose_.pose;
 
   RCLCPP_INFO(
     logger_,
@@ -299,7 +299,7 @@ NavigateToPose::Goal GpsNavigation::buildNavigateToPoseGoal(
   auto goal_msg = NavigateToPose::Goal();
 
   // Set goal position to localized waypoint
-  goal_msg.pose.header.frame_id = "odom";
+  goal_msg.pose.header.frame_id = "map";
   goal_msg.pose.header.stamp = clock_->now();
   goal_msg.pose.pose.position.x = localized_waypoint.x;
   goal_msg.pose.pose.position.y = localized_waypoint.y;
@@ -371,7 +371,7 @@ void GpsNavigation::navigateToWaypoint(const geometry_msgs::msg::Point& localize
  */
 void GpsNavigation::fromLLCallback(
   geographic_msgs::msg::GeoPoint waypoint,
-  rclcpp::Client<fusioncore_ros::srv::FromLL>::SharedFuture future_response
+  rclcpp::Client<robot_localization::srv::FromLL>::SharedFuture future_response
 )
 {
   const auto response = future_response.get();
@@ -381,7 +381,7 @@ void GpsNavigation::fromLLCallback(
   {
     RCLCPP_WARN(
       logger_,
-      "FusionCore returned (0, 0, 0). GPS reference may not be set. " \
+      "robot_localization returned (0, 0, 0). GPS reference may not be set. " \
       "Waypoint lat=%f, lon=%f was not added.",
       waypoint.latitude,
       waypoint.longitude

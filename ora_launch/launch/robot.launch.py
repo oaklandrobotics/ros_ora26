@@ -57,7 +57,7 @@ def generate_launch_description():
 
   declare_localization_config = DeclareLaunchArgument(
     'localization_config',
-    default_value='localization_config.yaml',
+    default_value='ekf_with_gps.yaml',
     description='Localization config file'
   )
 

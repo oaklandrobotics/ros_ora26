@@ -84,7 +84,7 @@ Visualization Manager:
           Show Axes: false
           Show Trail: false
           Value: true
-        imu_link:
+        imu_frame:
           Alpha: 1
           Show Axes: false
           Show Trail: false
@@ -161,7 +161,7 @@ Visualization Manager:
           Value: true
         gnss_link:
           Value: true
-        imu_link:
+        imu_frame:
           Value: true
         left_back_caster_link:
           Value: true
@@ -207,7 +207,7 @@ Visualization Manager:
                       {}
                 gnss_link:
                   {}
-            imu_link:
+            imu_frame:
               {}
             left_back_caster_link:
               {}

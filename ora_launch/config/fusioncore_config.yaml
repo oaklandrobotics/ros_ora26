@@ -27,7 +27,7 @@ fusioncore:
     imu.gyro_noise: 0.1           # rad/s : derived from 0.014 dps/√Hz at 100Hz
     imu.accel_noise: 0.1           # m/s²  : conservative for MEMS on a vibrating platform
     imu.remove_gravitational_acceleration: false  # Microstrain driver publishes raw
-    imu.frame_id: "imu_link"
+    imu.frame_id: "imu_frame"
 
     # ── Wheel encoders: TODO ────────────────────────────────────────────
     # 500 CPR optical encoders through a 24:1 gearbox, 0.1651m wheel radius.

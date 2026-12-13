@@ -168,7 +168,7 @@
   </gazebo> -->
 
   <!-- IMU -->
-  <link name="imu_link">
+  <link name="imu_frame">
     <xacro:inertial_box mass="0.01" x="${imu_length}" y="${imu_width}" z="${imu_height}">
       <origin xyz="0 0 0" rpy="0 0 0"/>
     </xacro:inertial_box>
@@ -191,18 +191,18 @@
 
   <joint name="imu_joint" type="fixed">
     <parent link="base_link"/>
-    <child link="imu_link"/>
+    <child link="imu_frame"/>
     <origin xyz="0 0 ${imu_z_offset}" rpy="0 0 0"/>
   </joint>
 
   <!-- IMU Plugin -->
-  <gazebo reference="imu_link">
+  <gazebo reference="imu_frame">
     <sensor name="imu_sensor" type="imu">
       <always_on>true</always_on>
       <update_rate>100</update_rate>
       <visualize>true</visualize>
       <topic>esp/imu</topic>
-      <gz_frame_id>imu_link</gz_frame_id>
+      <gz_frame_id>imu_frame</gz_frame_id>
 
       <imu>
         <angular_velocity>

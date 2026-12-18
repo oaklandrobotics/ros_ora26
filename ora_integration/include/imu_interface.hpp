@@ -14,6 +14,7 @@
 
 #include "std_srvs/srv/set_bool.hpp"
 #include "sensor_msgs/msg/imu.hpp"
+#include "ora_interfaces/msg/robot_state.hpp"
 
 #include "can/epoll_event_loop.hpp"
 #include "can/can_helpers.hpp"
@@ -28,7 +29,11 @@ namespace esp::can
   inline constexpr std::uint16_t IMU_GYROSCOPIC_DATA_Z_CAN_ID = 0x013;
   inline constexpr std::uint16_t IMU_QUATERNION_DATA_WX_CAN_ID = 0x014;
   inline constexpr std::uint16_t IMU_QUATERNION_DATA_YZ_CAN_ID = 0x015;
-} // esp::imu
+  inline constexpr std::uint16_t ROBOT_STATE_ROS_CAN_ID = 0x031;
+
+  // TX CAN IDs
+  inline constexpr std::uint16_t ROBOT_STATE_MICRO_CAN_ID = 0x030;
+} // esp::can
 
 struct Vector_t
 {
@@ -66,7 +71,11 @@ private:
   void initialize_imu_cov();
 
   void on_can_msg(const can_frame& frame);
-  void send_imu_message();
+  bool send_can_msg(const can_frame& frame);
+
+  void send_robot_state();
+
+  void publish_imu_message();
 
   SocketCanIntf can_intf_;
   EpollEventLoop event_loop_;
@@ -79,6 +88,13 @@ private:
   std::string imu_topic_ = "/esp/imu";
   std::string imu_frame_ = "imu_frame";
 
+  ora_interfaces::msg::RobotState robot_state_;
+
+  // Subscriber Callback
+  void robotStateCallback(
+    const std::shared_ptr<ora_interfaces::msg::RobotState> msg
+  );
+
   // Service Callbacks
   void autonStateCallback(
     const std::shared_ptr<std_srvs::srv::SetBool::Request> request
@@ -87,6 +103,9 @@ private:
   // Publisher
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_publisher_;
   sensor_msgs::msg::Imu imu_msg_;
+
+  // Subscriber
+  rclcpp::Subscription<ora_interfaces::msg::RobotState>::SharedPtr robot_state_subscriber_;
 
   // Service Client
   rclcpp::Client<std_srvs::srv::SetBool>::SharedPtr set_auton_client_;

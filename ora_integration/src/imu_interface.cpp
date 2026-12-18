@@ -46,6 +46,18 @@ CallbackReturn ImuInterface::on_configure(const State &previous_state)
     imu_topic_.c_str()
   );
 
+  // Set up subscription
+  robot_state_subscriber_ = this->create_subscription<ora_interfaces::msg::RobotState>(
+    "robot_state",
+    10,
+    [this](
+      const std::shared_ptr<ora_interfaces::msg::RobotState> msg
+    )
+    {
+      robotStateCallback(msg);
+    }
+  );
+
   // Initialize can interface
   if (!can_intf_.init(can_intf_name_,
                       &event_loop_,
@@ -326,18 +338,50 @@ void ImuInterface::on_can_msg(const can_frame& frame)
   // If the IMU data flags are all set, send off the IMU message
   if (imu_data_flags_ == 0b111111)
   {
-    send_imu_message();
+    publish_imu_message();
     imu_data_flags_ = 0;
   }
 }
 
-void ImuInterface::send_imu_message()
+bool ImuInterface::send_can_msg(const can_frame& frame)
+{
+  return can_intf_.send_can_frame(frame);
+}
+
+void ImuInterface::send_robot_state()
+{
+  can_frame robot_state_frame {}; // 0 initialize frame
+  robot_state_frame.can_id = static_cast<canid_t>(esp::can::ROBOT_STATE_MICRO_CAN_ID);
+  robot_state_frame.can_dlc = 8;
+  robot_state_frame.data[0] = static_cast<uint8_t>(robot_state_.autonomous_state);
+  robot_state_frame.data[1] = static_cast<uint8_t>(robot_state_.estop_state);
+
+  if (!send_can_msg(robot_state_frame))
+  {
+    RCLCPP_WARN(
+      this->get_logger(),
+      "Could not send robot state over CAN bus."
+    );
+  }
+}
+
+void ImuInterface::publish_imu_message()
 {
   // Update timestamp on message header
   imu_msg_.header.stamp = this->get_clock()->now();
 
   // Publish message
   imu_publisher_->publish(imu_msg_);
+}
+
+void ImuInterface::robotStateCallback(
+  const std::shared_ptr<ora_interfaces::msg::RobotState> msg
+)
+{
+  robot_state_.autonomous_state = msg->autonomous_state;
+  robot_state_.estop_state = msg->estop_state;
+
+  send_robot_state();
 }
 
 int main(int argc, char** argv)

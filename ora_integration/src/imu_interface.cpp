@@ -61,7 +61,9 @@ CallbackReturn ImuInterface::on_configure(const State &previous_state)
   // Initialize can interface
   if (!can_intf_.init(can_intf_name_,
                       &event_loop_,
-                      std::bind(&ImuInterface::on_can_msg, this, _1)))
+                      std::bind(&ImuInterface::on_can_msg, this, _1),
+                      std::bind(&ImuInterface::on_can_err, this, _1)
+                    ))
   {
     RCLCPP_WARN(
       this->get_logger(),
@@ -341,6 +343,15 @@ void ImuInterface::on_can_msg(const can_frame& frame)
     publish_imu_message();
     imu_data_flags_ = 0;
   }
+}
+
+void ImuInterface::on_can_err(const int sock_err)
+{
+  RCLCPP_WARN(
+    this->get_logger(),
+    "Encountered a socket error (%i) on %s: %s",
+    sock_err, can_intf_name_.c_str(), std::strerror(sock_err)
+  );
 }
 
 bool ImuInterface::send_can_msg(const can_frame& frame)

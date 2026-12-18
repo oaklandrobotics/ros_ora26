@@ -71,6 +71,7 @@ private:
   void initialize_imu_cov();
 
   void on_can_msg(const can_frame& frame);
+  void on_can_err(const int sock_err);
   bool send_can_msg(const can_frame& frame);
 
   void send_robot_state();

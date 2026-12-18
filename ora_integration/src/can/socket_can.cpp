@@ -11,11 +11,18 @@
 #include <net/if.h>
 #include <sys/ioctl.h>
 
-bool SocketCanIntf::init(const std::string& interface, EpollEventLoop* event_loop, FrameProcessor frame_processor)
+bool SocketCanIntf::init(
+  const std::string& interface,
+  EpollEventLoop* event_loop,
+  FrameProcessor frame_processor,
+  ErrorProcessor error_processor
+)
 {
+  broken_ = false;
   interface_ = interface;
   event_loop_ = event_loop;
   frame_processor_ = std::move(frame_processor);
+  error_processor_ = std::move(error_processor);
   socket_id_ = socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK, CAN_RAW);
   if (socket_id_ == -1)
   {
@@ -96,19 +103,28 @@ bool SocketCanIntf::send_can_frame(const can_frame& frame)
 
 void SocketCanIntf::on_socket_event(uint32_t mask)
 {
+  if (mask & EPOLLERR)
+  {
+    int sock_err = 0;
+    socklen_t len = sizeof(sock_err);
+    if (getsockopt(socket_id_, SOL_SOCKET, SO_ERROR, &sock_err, &len) == 0 && sock_err != 0) {
+      broken_ = true;
+      process_error(sock_err);
+      return;
+    }
+  }
+  if (mask & EPOLLHUP)
+  {
+    std::cerr << "Hang up happened on the associated file descriptor." << std::endl;
+    return;
+  }
   if (mask & EPOLLIN)
   {
     while (read_nonblocking(false) && !broken_);
   }
-  if (mask & EPOLLERR)
+  if (mask & ~(EPOLLIN | EPOLLERR | EPOLLHUP))
   {
-    std::cerr << "interface disappeared" << std::endl;
-    deinit();
-    return;
-  }
-  if (mask & ~(EPOLLIN | EPOLLERR))
-  {
-    std::cerr << "unexpected event " << mask << std::endl;
+    std::cerr << "Unexpected socket flag: " << mask << std::endl;
     deinit();
     return;
   }
@@ -164,4 +180,9 @@ bool SocketCanIntf::discard_pending_frames()
   while (read_nonblocking(true) && !broken_);
 
   return true;
+}
+
+bool SocketCanIntf::is_broken()
+{
+  return broken_;
 }

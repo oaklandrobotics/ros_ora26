@@ -276,16 +276,16 @@ void ImuInterface::on_can_msg(const can_frame& frame)
 
   // Reconstruct data frames
   const uint32_t data_1 = (
-    (static_cast<uint32_t>(frame.data[0]) << 24) |
-    (static_cast<uint32_t>(frame.data[1]) << 16) |
-    (static_cast<uint32_t>(frame.data[2]) << 8) |
-    (static_cast<uint32_t>(frame.data[3]) << 0)
+    (static_cast<uint32_t>(frame.data[3]) << 24) |
+    (static_cast<uint32_t>(frame.data[2]) << 16) |
+    (static_cast<uint32_t>(frame.data[1]) << 8) |
+    (static_cast<uint32_t>(frame.data[0]) << 0)
   );
   const uint32_t data_2 = (
-    (static_cast<uint32_t>(frame.data[4]) << 24) |
-    (static_cast<uint32_t>(frame.data[5]) << 16) |
-    (static_cast<uint32_t>(frame.data[6]) << 8) |
-    (static_cast<uint32_t>(frame.data[7]) << 0)
+    (static_cast<uint32_t>(frame.data[7]) << 24) |
+    (static_cast<uint32_t>(frame.data[6]) << 16) |
+    (static_cast<uint32_t>(frame.data[5]) << 8) |
+    (static_cast<uint32_t>(frame.data[4]) << 0)
   );
 
   float float_1;

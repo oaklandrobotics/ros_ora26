@@ -12,6 +12,7 @@ find_package(rosidl_default_generators REQUIRED)
 
 rosidl_generate_interfaces(
   ${PROJECT_NAME}
+  "msg/RobotState.msg"
   "srv/NavigationInfo.srv"
   "srv/SetNavigation.srv"
   DEPENDENCIES geometry_msgs

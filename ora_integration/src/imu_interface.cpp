@@ -364,8 +364,8 @@ void ImuInterface::send_robot_state()
   can_frame robot_state_frame {}; // 0 initialize frame
   robot_state_frame.can_id = static_cast<canid_t>(esp::can::ROBOT_STATE_MICRO_CAN_ID);
   robot_state_frame.can_dlc = 8;
-  robot_state_frame.data[0] = static_cast<uint8_t>(robot_state_.autonomous_state);
-  robot_state_frame.data[1] = static_cast<uint8_t>(robot_state_.estop_state);
+  robot_state_frame.data[7] = static_cast<uint8_t>(robot_state_.autonomous_state);
+  robot_state_frame.data[6] = static_cast<uint8_t>(robot_state_.estop_state);
 
   if (!send_can_msg(robot_state_frame))
   {

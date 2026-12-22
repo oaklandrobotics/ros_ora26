@@ -23,7 +23,7 @@ bool SocketCanIntf::init(
   event_loop_ = event_loop;
   frame_processor_ = std::move(frame_processor);
   error_processor_ = std::move(error_processor);
-  socket_id_ = socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK, CAN_RAW);
+  socket_id_ = socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW);
   if (socket_id_ == -1)
   {
     std::cerr << "Failed to create socket" << std::endl;
@@ -36,6 +36,7 @@ bool SocketCanIntf::init(
   {
     std::cerr << "Failed to get interface index" << std::endl;
     close(socket_id_);
+    socket_id_ = -1;
     return false;
   }
 
@@ -47,6 +48,7 @@ bool SocketCanIntf::init(
   {
     std::cerr << "Failed to bind socket" << std::endl;
     close(socket_id_);
+    socket_id_ = -1;
     return false;
   }
 
@@ -64,7 +66,7 @@ bool SocketCanIntf::init(
   if (retcode < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
   {
     close(socket_id_);
-    socket_id_ = 0;
+    socket_id_ = -1;
     return false;
   }
 
@@ -72,7 +74,7 @@ bool SocketCanIntf::init(
   {
     std::cerr << "Failed to register socket with event loop" << std::endl;
     close(socket_id_);
-    socket_id_ = 0;
+    socket_id_ = -1;
     return false;
   }
 
@@ -81,11 +83,24 @@ bool SocketCanIntf::init(
 
 void SocketCanIntf::deinit()
 {
-  if (!broken_)
+  // Event will deregister if it exists in the event_loop_
+  if (socket_evt_id_ != nullptr)
   {
-    event_loop_->deregister_event(socket_evt_id_);
+    if (event_loop_->deregister_event(socket_evt_id_))
+    {
+      socket_evt_id_ = nullptr;
+    }
   }
-  close(socket_id_);
+
+  if (socket_id_ != -1)
+  {
+    close(socket_id_);
+  }
+
+  socket_id_ = -1;
+  event_loop_ = nullptr;
+  frame_processor_ = nullptr;
+  error_processor_ = nullptr;
   broken_ = true;
 }
 
@@ -120,12 +135,11 @@ void SocketCanIntf::on_socket_event(uint32_t mask)
   }
   if (mask & EPOLLIN)
   {
-    while (read_nonblocking(false) && !broken_);
+    while (!broken_ && !event_loop_->stop_requested() && read_nonblocking(false));
   }
   if (mask & ~(EPOLLIN | EPOLLERR | EPOLLHUP))
   {
     std::cerr << "Unexpected socket flag: " << mask << std::endl;
-    deinit();
     return;
   }
   return;
@@ -177,7 +191,7 @@ bool SocketCanIntf::read_nonblocking(const bool discard)
 
 bool SocketCanIntf::discard_pending_frames()
 {
-  while (read_nonblocking(true) && !broken_);
+  while (!broken_ && !event_loop_->stop_requested() && read_nonblocking(true));
 
   return true;
 }

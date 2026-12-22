@@ -3,10 +3,10 @@
 EpollEventLoop::EpollEventLoop()
 {
   // Open an epoll file descriptor (epollfd) to monitor for CAN events
-  epollfd = epoll_create1(0);
+  epollfd = epoll_create1(EPOLL_CLOEXEC);
 
   // Create eventfd used for shutdown
-  shutdown_fd_ = eventfd(0,0);
+  shutdown_fd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
 
   // Register that event to call during shutdown
   // Pass a blank callback
@@ -29,23 +29,27 @@ EpollEventLoop::~EpollEventLoop()
 bool EpollEventLoop::register_event(EvtId* p_evt, int fd, uint32_t events, const Callback& callback)
 {
   // Associate a callback to each file descriptor
-  EventContext* ctx = new EventContext{ fd, callback };
+  std::unique_ptr<EventContext> ctx = std::make_unique<EventContext>();
+  ctx->fd = fd;
+  ctx->callback = callback;
+
+  auto ptr = ctx.get();
+  events_.push_back(std::move(ctx));
 
   struct epoll_event ev = {
     .events = events,
-    .data = { .ptr = ctx }
+    .data = { .ptr = ptr }
   };
 
   // Add the epoll events to the epollfd
   if (epoll_ctl(epollfd, EPOLL_CTL_ADD, fd, &ev) == -1)
   {
-    delete ctx; // Cleanup the dynamically allocated EventContext in case of failure
+    events_.pop_back(); // Cleanup the dynamically allocated EventContext in case of failure
     return false;
   }
 
-  if (p_evt) *p_evt = ctx;
+  if (p_evt) *p_evt = ptr;
 
-  n_events_++;
   return true;
 }
 
@@ -55,30 +59,48 @@ bool EpollEventLoop::deregister_event(EvtId evt)
   {
     return false;
   }
+
+  auto iter = std::find_if(events_.begin(), events_.end(), [evt](const auto & unique_ptr) {
+    return unique_ptr.get() == evt;
+  });
+
+  if (iter == events_.end())
+  {
+    return false;
+  }
+
   if (epoll_ctl(epollfd, EPOLL_CTL_DEL, evt->fd, nullptr) == -1)
   {
     return false;
   }
 
   drop_event(evt);
-  delete evt;
+  events_.erase(iter);
 
-  n_events_--;
   return true;
+}
+
+void EpollEventLoop::prepare_run()
+{
+  if (stop_requested_)
+  {
+    stop_requested_ = false;
+  }
 }
 
 bool EpollEventLoop::run()
 {
-  if (stop_)
-  {
-    stop_ = false;
-  }
-
   // Continue until there are no registered fds (Continue while CAN socket is registered)
-  while (n_events_) {
+  while (events_.size() > 0 && !stop_requested_)
+  {
     // Wait indefinitely for events to be triggered
-    n_triggered_events_ = epoll_wait(epollfd, triggered_events_, kMaxEventsPerIteration, -1);
-    
+    n_triggered_events_ = epoll_wait(epollfd, triggered_events_, kMaxEventsPerIteration, 100);
+
+    if (stop_requested_)
+    {
+      return true;
+    }
+
     if (n_triggered_events_ == -1)
     {
       return false;
@@ -87,15 +109,18 @@ bool EpollEventLoop::run()
     // Process each event returned by epoll_wait
     for (int i = 0; i < n_triggered_events_; ++i)
     {
-      EventContext* handler = static_cast<EventContext*>(triggered_events_[i].data.ptr);
+      if (triggered_events_[i].data.ptr != nullptr)
+      {
+        EventContext* handler = static_cast<EventContext*>(triggered_events_[i].data.ptr);
 
-      // Execute the callback associated with the fd
-      handler->callback(triggered_events_[i].events);
-    }
+        // Execute the callback associated with the fd
+        handler->callback(triggered_events_[i].events);
+      }
 
-    if (stop_)
-    {
-      return true;
+      if (stop_requested_)
+      {
+        return true;
+      }
     }
   }
 
@@ -115,7 +140,7 @@ void EpollEventLoop::drop_event(EvtId evt)
 
 void EpollEventLoop::stop_loop()
 {
-  stop_ = true;
+  stop_requested_ = true;
 
   const uint64_t val = 1;
 
@@ -125,9 +150,9 @@ void EpollEventLoop::stop_loop()
   }
 }
 
-bool EpollEventLoop::is_stopped()
+bool EpollEventLoop::stop_requested()
 {
-  return stop_.load();
+  return stop_requested_.load();
 }
 
 void EpollEventLoop::on_shutdown_event(uint32_t event_mask)

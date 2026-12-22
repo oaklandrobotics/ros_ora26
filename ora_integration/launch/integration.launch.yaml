@@ -1,0 +1,29 @@
+# Launch ESP32 IMU Interface
+launch:
+# Arguments
+- arg:
+    name: "use_sim_time"
+    default: "false"
+- arg:
+    name: "can_interface"
+    default: "can0"
+- arg:
+    name: "imu_topic"
+    default: "/esp/imu"
+- arg:
+    name: "imu_frame"
+    default: "imu_frame"
+
+- node:
+    pkg: "ora_integration"
+    exec: "imu_interface"
+    name: "imu_interface"
+    output: "screen"
+    param:
+      - name: "can_interface"
+        value: "$(var can_interface)"
+      - name: "imu_topic"
+        value: "$(var imu_topic)"
+      - name: "imu_frame"
+        value: "$(var imu_frame)"
+    unless: "$(var use_sim_time)"

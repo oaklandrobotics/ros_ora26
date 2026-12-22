@@ -11,9 +11,42 @@ ImuInterface::ImuInterface(const rclcpp::NodeOptions& options) : LifecycleNode("
   this->declare_parameter("imu_frame", imu_frame_);
 
   initialize_imu_cov();
+
+  // Initialize diagnostics
+  diag_publisher_ = rclcpp::create_publisher<diagnostic_msgs::msg::DiagnosticStatus>(
+    this,
+    diagnostic_topic_,
+    10
+  );
+
+  diagnostic_timer_ = this->create_wall_timer(
+    std::chrono::milliseconds(1000),
+    [this]()
+    {
+      diagnosticCallback();
+    }
+  );
 }
 
-CallbackReturn ImuInterface::on_configure(const State &previous_state)
+ImuInterface::~ImuInterface()
+{
+  if (!stop_worker())
+  {
+    RCLCPP_WARN(
+      this->get_logger(),
+      "Issue stopping worker..."
+    );
+  }
+  if (!release_resources())
+  {
+    RCLCPP_WARN(
+      this->get_logger(),
+      "Issue releasing resources..."
+    );
+  }
+}
+
+CallbackReturn ImuInterface::on_configure(const State &)
 {
   // Read parameters
   can_intf_name_ = this->get_parameter("can_interface").as_string();
@@ -70,8 +103,14 @@ CallbackReturn ImuInterface::on_configure(const State &previous_state)
       "Failed to initialize SocketCAN on %s",
       can_intf_name_.c_str()
     );
+
+    imu_publisher_.reset();
+    robot_state_subscriber_.reset();
+
     return CallbackReturn::FAILURE;
   }
+
+  sock_err_.store(0);
 
   RCLCPP_INFO(
     this->get_logger(),
@@ -87,17 +126,21 @@ CallbackReturn ImuInterface::on_configure(const State &previous_state)
   return CallbackReturn::SUCCESS;
 }
 
-CallbackReturn ImuInterface::on_activate(const State& previous_state)
+CallbackReturn ImuInterface::on_activate(const State & state)
 {
   RCLCPP_INFO(
     this->get_logger(),
     "Activating..."
   );
 
+  LifecycleNode::on_activate(state);
+
   RCLCPP_INFO(
     this->get_logger(),
     "Spinning IO event loop thread..."
   );
+
+  event_loop_.prepare_run();
 
   // Flush interface and reset flags
   can_intf_.discard_pending_frames();
@@ -116,22 +159,25 @@ CallbackReturn ImuInterface::on_activate(const State& previous_state)
   return CallbackReturn::SUCCESS;
 }
 
-CallbackReturn ImuInterface::on_deactivate(const State& previous_state)
+CallbackReturn ImuInterface::on_deactivate(const State & state)
 {
   RCLCPP_INFO(
     this->get_logger(),
     "Deactivating..."
   );
 
-  event_loop_.stop_loop();
-
-  if (event_loop_worker_.joinable())
+  if (!stop_worker())
   {
-    event_loop_worker_.join();
+    RCLCPP_WARN(
+      this->get_logger(),
+      "Issue stopping worker..."
+    );
   }
 
   // Nothing needed to deactivate the controller or node at the moment
   // Could possibly send a message to move controller into low power mode here?
+
+  LifecycleNode::on_deactivate(state);
 
   RCLCPP_INFO(
     this->get_logger(),
@@ -141,83 +187,81 @@ CallbackReturn ImuInterface::on_deactivate(const State& previous_state)
   return CallbackReturn::SUCCESS;
 }
 
-CallbackReturn ImuInterface::on_cleanup(const State& previous_state)
+CallbackReturn ImuInterface::on_cleanup(const State &)
 {
   RCLCPP_INFO(
     this->get_logger(),
     "Cleaning up..."
   );
 
-  RCLCPP_INFO(
-    this->get_logger(),
-    "De-initializing %s CAN interface",
-    can_intf_name_.c_str()
-  );
-
-  can_intf_.deinit();
-
-  RCLCPP_INFO(
-    this->get_logger(),
-    "Stopping publisher"
-  );
-
-  imu_publisher_.reset();
-
-  RCLCPP_INFO(
-    this->get_logger(),
-    "Successful cleanup"
-  );
+  if (!stop_worker())
+  {
+    RCLCPP_WARN(
+      this->get_logger(),
+      "Issue stopping worker..."
+    );
+  }
+  if (!release_resources())
+  {
+    RCLCPP_WARN(
+      this->get_logger(),
+      "Issue releasing resources..."
+    );
+  }
 
   return CallbackReturn::SUCCESS;
 }
 
-CallbackReturn ImuInterface::on_shutdown(const State& previous_state)
+CallbackReturn ImuInterface::on_shutdown(const State &)
 {
+  RCLCPP_INFO(
+    this->get_logger(),
+    "Shutting down interface..."
+  );
+
+  if (!stop_worker())
+  {
+    RCLCPP_WARN(
+      this->get_logger(),
+      "Issue stopping worker..."
+    );
+  }
+  if (!release_resources())
+  {
+    RCLCPP_WARN(
+      this->get_logger(),
+      "Issue releasing resources..."
+    );
+  }
+
+  RCLCPP_INFO(
+    this->get_logger(),
+    "Successful shutdown"
+  );
+
   return CallbackReturn::SUCCESS;
 }
 
-CallbackReturn ImuInterface::on_error(const State& previous_state)
+CallbackReturn ImuInterface::on_error(const State &)
 {
   RCLCPP_WARN(
     this->get_logger(),
     "An error occurred during operation, resetting interface..."
   );
 
-  event_loop_.stop_loop();
-
-  if (event_loop_worker_.joinable())
+  if (!stop_worker())
   {
-    event_loop_worker_.join();
-  }
-
-  try
-  {
-    can_intf_.deinit();
-  }
-  catch(const std::exception& e)
-  {
-    RCLCPP_ERROR(
+    RCLCPP_WARN(
       this->get_logger(),
-      "%s",
-      e.what()
+      "Issue stopping worker..."
     );
-
-    return CallbackReturn::FAILURE;
   }
-
-  try
+  if (!release_resources())
   {
-    imu_publisher_.reset();
-  }
-  catch(const std::exception& e)
-  {
-    RCLCPP_ERROR(
+    RCLCPP_WARN(
       this->get_logger(),
-      "%s",
-      e.what()
+      "Issue releasing resources..."
     );
-
-    return CallbackReturn::FAILURE;
   }
 
   RCLCPP_INFO(
@@ -250,6 +294,37 @@ void ImuInterface::initialize_imu_cov()
   imu_msg_.orientation_covariance[k_x_variance_index] = k_orient_cov_diag.x;
   imu_msg_.orientation_covariance[k_y_variance_index] = k_orient_cov_diag.y;
   imu_msg_.orientation_covariance[k_z_variance_index] = k_orient_cov_diag.z;
+}
+
+bool ImuInterface::stop_worker()
+{
+  // Stop event loop and join thread if thread is running
+  if (event_loop_worker_.joinable())
+  {
+    event_loop_.stop_loop();
+    event_loop_worker_.join();
+  }
+
+  return (!event_loop_worker_.joinable());
+}
+
+bool ImuInterface::release_resources()
+{
+  // Worker must be stopped to release resourcess
+  stop_worker();
+
+  can_intf_.deinit();
+
+  if (imu_publisher_)
+  {
+    imu_publisher_.reset();
+  }
+  if (robot_state_subscriber_)
+  {
+    robot_state_subscriber_.reset();
+  }
+
+  return true;
 }
 
 void ImuInterface::on_can_msg(const can_frame& frame)
@@ -352,6 +427,8 @@ void ImuInterface::on_can_err(const int sock_err)
     "Encountered a socket error (%i) on %s: %s",
     sock_err, can_intf_name_.c_str(), std::strerror(sock_err)
   );
+
+  sock_err_.store(sock_err);
 }
 
 bool ImuInterface::send_can_msg(const can_frame& frame)
@@ -385,6 +462,49 @@ void ImuInterface::publish_imu_message()
   imu_publisher_->publish(imu_msg_);
 }
 
+void ImuInterface::diagnosticCallback()
+{
+  auto diag_msg = diagnostic_msgs::msg::DiagnosticStatus();
+  diag_msg.name = "imu_interface";
+  diag_msg.hardware_id = can_intf_name_;
+  auto sock_err = sock_err_.load();
+
+  if (sock_err != 0)
+  {
+    diag_msg.message = "Hardware interface is broken!";
+    diag_msg.level = diagnostic_msgs::msg::DiagnosticStatus::ERROR;
+
+    auto keyVal = diagnostic_msgs::msg::KeyValue();
+    keyVal.key = "socket error";
+    keyVal.value = "(" + std::to_string(sock_err) + "): " + std::strerror(sock_err);
+    diag_msg.values.push_back(keyVal);
+  }
+  else
+  {
+    switch (this->get_current_state().id())
+    {
+      case lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED:
+        diag_msg.message = "Not initialized";
+        diag_msg.level = diagnostic_msgs::msg::DiagnosticStatus::WARN;
+        break;
+      case lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE:
+        diag_msg.message = "Configured, not operating";
+        diag_msg.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+        break;
+      case lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE:
+        // TODO: Add diagnostics for stale IMU messages
+        diag_msg.message = "Operating normally";
+        diag_msg.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+        break;
+      default:
+        diag_msg.message = "imu_interface is in an unknown lifecycle state!";
+        diag_msg.level = diagnostic_msgs::msg::DiagnosticStatus::ERROR;
+    }
+  }
+
+  diag_publisher_->publish(diag_msg);
+}
+
 void ImuInterface::robotStateCallback(
   const std::shared_ptr<ora_interfaces::msg::RobotState> msg
 )
@@ -392,7 +512,18 @@ void ImuInterface::robotStateCallback(
   robot_state_.autonomous_state = msg->autonomous_state;
   robot_state_.estop_state = msg->estop_state;
 
-  send_robot_state();
+  if (this->get_current_state().id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+  {
+    send_robot_state();
+  }
+  else
+  {
+    RCLCPP_INFO(
+      this->get_logger(),
+      "Not sending robot state over %s as interface is not in the \"ACTIVE\" state.",
+      can_intf_name_.c_str()
+    );
+  }
 }
 
 int main(int argc, char** argv)

@@ -13,6 +13,7 @@ find_package(rclcpp_lifecycle REQUIRED)
 find_package(lifecycle_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 find_package(ora_interfaces REQUIRED)
 
 add_executable(imu_interface
@@ -23,7 +24,7 @@ add_executable(imu_interface
 
 ament_target_dependencies(imu_interface
   rclcpp ament_index_cpp rclcpp_lifecycle lifecycle_msgs
-  std_srvs sensor_msgs ora_interfaces
+  std_srvs sensor_msgs diagnostic_msgs ora_interfaces
 )
 
 if(BUILD_TESTING)

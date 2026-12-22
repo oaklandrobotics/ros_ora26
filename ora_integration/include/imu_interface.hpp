@@ -7,6 +7,7 @@
 #include <vector>
 #include <cstdint>
 #include <thread>
+#include <atomic>
 
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
@@ -14,6 +15,10 @@
 
 #include "std_srvs/srv/set_bool.hpp"
 #include "sensor_msgs/msg/imu.hpp"
+#include "lifecycle_msgs/msg/state.hpp"
+#include "diagnostic_msgs/msg/diagnostic_array.hpp"
+#include "diagnostic_msgs/msg/diagnostic_status.hpp"
+#include "diagnostic_msgs/msg/key_value.hpp"
 #include "ora_interfaces/msg/robot_state.hpp"
 
 #include "can/epoll_event_loop.hpp"
@@ -49,16 +54,19 @@ public:
   using State = rclcpp_lifecycle::State;
 
   ImuInterface(const rclcpp::NodeOptions& options);
+  ~ImuInterface();
 
   // Lifecycle Node
-  CallbackReturn on_configure(const State& previous_state) override;
-  CallbackReturn on_activate(const State& previous_state) override;
-  CallbackReturn on_deactivate(const State& previous_state) override;
-  CallbackReturn on_cleanup(const State& previous_state) override;
-  CallbackReturn on_shutdown(const State& previous_state) override;
-  CallbackReturn on_error(const State& previous_state) override;
+  CallbackReturn on_configure(const State &) override;
+  CallbackReturn on_activate(const State & state) override;
+  CallbackReturn on_deactivate(const State & state) override;
+  CallbackReturn on_cleanup(const State &) override;
+  CallbackReturn on_shutdown(const State &) override;
+  CallbackReturn on_error(const State &) override;
 
 private:
+  static inline const std::string diagnostic_topic_ = "imu_interface/diagnostics";
+
   static inline constexpr std::uint8_t k_cov_1d_array_size = 9;
   static inline constexpr std::uint8_t k_x_variance_index = 0;
   static inline constexpr std::uint8_t k_y_variance_index = 4;
@@ -69,10 +77,12 @@ private:
   static inline constexpr Vector_t k_orient_cov_diag = {0.01f, 0.01f, 0.01f};
 
   void initialize_imu_cov();
+  bool stop_worker();
+  bool release_resources();
 
-  void on_can_msg(const can_frame& frame);
+  void on_can_msg(const can_frame & frame);
   void on_can_err(const int sock_err);
-  bool send_can_msg(const can_frame& frame);
+  bool send_can_msg(const can_frame & frame);
 
   void send_robot_state();
 
@@ -91,6 +101,12 @@ private:
 
   ora_interfaces::msg::RobotState robot_state_;
 
+  // Interface status for lifecycle management
+  std::atomic<int> sock_err_ = 0;
+  rclcpp::TimerBase::SharedPtr diagnostic_timer_;
+
+  void diagnosticCallback();
+
   // Subscriber Callback
   void robotStateCallback(
     const std::shared_ptr<ora_interfaces::msg::RobotState> msg
@@ -102,7 +118,9 @@ private:
   );
 
   // Publisher
-  rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_publisher_;
+  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticStatus>::SharedPtr diag_publisher_;
+  rclcpp_lifecycle::LifecyclePublisher<sensor_msgs::msg::Imu>::SharedPtr imu_publisher_;
+
   sensor_msgs::msg::Imu imu_msg_;
 
   // Subscriber

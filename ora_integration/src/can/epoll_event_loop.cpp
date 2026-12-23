@@ -138,16 +138,22 @@ void EpollEventLoop::drop_event(EvtId evt)
   }
 }
 
-void EpollEventLoop::stop_loop()
+bool EpollEventLoop::stop_loop()
 {
   stop_requested_ = true;
 
   const uint64_t val = 1;
 
-  if (write(shutdown_fd_, &val, sizeof(val)) != sizeof(val))
+  while (write(shutdown_fd_, &val, sizeof(val)) != sizeof(val))
   {
-    throw std::runtime_error("Error occured while writing value to eventfd to break epoll_wait!");
+    auto err = errno;
+    if (err != EINTR)
+    {
+      return err == EAGAIN;
+    }
   }
+
+  return true;
 }
 
 bool EpollEventLoop::stop_requested()

@@ -25,23 +25,15 @@ class EpollEventLoop
     using EvtId = EventContext*;
 
     EpollEventLoop();
-
     ~EpollEventLoop();
 
     bool register_event(EvtId* p_evt, int fd, uint32_t events, const Callback& callback);
-
     bool deregister_event(EvtId evt);
-
     void prepare_run();
-
     bool run();
-
     void drop_event(EvtId evt);
-
-    void stop_loop();
-
+    bool stop_loop() noexcept;
     bool stop_requested();
-
     void on_shutdown_event(uint32_t event_mask);
 
   private:

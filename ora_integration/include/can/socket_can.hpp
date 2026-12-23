@@ -6,6 +6,17 @@
 #include <linux/can/raw.h>
 #include <string>
 #include <functional>
+#include <unistd.h>
+#include <cstring>
+#include <iostream>
+#include <sys/socket.h>
+#include <sys/uio.h>
+#include <sys/types.h>
+#include <linux/can.h>
+#include <linux/can/raw.h>
+#include <cerrno>
+#include <net/if.h>
+#include <sys/ioctl.h>
 
 using FrameProcessor = std::function<void(const can_frame&)>;
 using ErrorProcessor = std::function<void(const int)>;

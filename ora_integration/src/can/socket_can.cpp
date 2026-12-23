@@ -1,15 +1,5 @@
 #include "../../include/can/socket_can.hpp"
-#include <unistd.h>
-#include <cstring>
-#include <iostream>
-#include <sys/socket.h>
-#include <sys/uio.h>
-#include <sys/types.h>
-#include <linux/can.h>
-#include <linux/can/raw.h>
-#include <cerrno>
-#include <net/if.h>
-#include <sys/ioctl.h>
+
 
 bool SocketCanIntf::init(
   const std::string& interface,
@@ -18,7 +8,18 @@ bool SocketCanIntf::init(
   ErrorProcessor error_processor
 )
 {
-  broken_ = false;
+  if (
+    socket_id_ != -1 ||
+    socket_evt_id_ != nullptr ||
+    event_loop_ != nullptr ||
+    event_loop == nullptr ||
+    frame_processor == nullptr ||
+    error_processor == nullptr
+  )
+  {
+    return false;
+  }
+
   interface_ = interface;
   event_loop_ = event_loop;
   frame_processor_ = std::move(frame_processor);
@@ -26,58 +27,64 @@ bool SocketCanIntf::init(
   socket_id_ = socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW);
   if (socket_id_ == -1)
   {
-    std::cerr << "Failed to create socket" << std::endl;
+    auto err = errno;
+    std::cerr << "Error (" << std::to_string(err) << ") occurred when attempting to creating socket: " << std::strerror(err);
+
+    // Release resources
+    deinit();
+
     return false;
   }
 
-  struct ifreq ifr;
-  std::strcpy(ifr.ifr_name, interface_.c_str());
-  if (ioctl(socket_id_, SIOCGIFINDEX, &ifr) == -1)
+  auto intf_index = if_nametoindex(interface_.c_str());
+  if (intf_index == 0)
   {
-    std::cerr << "Failed to get interface index" << std::endl;
-    close(socket_id_);
-    socket_id_ = -1;
+    auto err = errno;
+    std::cerr << "Error (" << std::to_string(err) << ") occurred when getting index of network interface: " << std::strerror(err);
+
+    // Release resources
+    deinit();
+
     return false;
   }
 
   struct sockaddr_can addr;
   std::memset(&addr, 0, sizeof(addr));
   addr.can_family = AF_CAN;
-  addr.can_ifindex = ifr.ifr_ifindex;
+  addr.can_ifindex = intf_index;
   if (bind(socket_id_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == -1)
   {
-    std::cerr << "Failed to bind socket" << std::endl;
-    close(socket_id_);
-    socket_id_ = -1;
+    auto err = errno;
+    std::cerr << "Error (" << std::to_string(err) << ") occurred when attempting to bind socket: " << std::strerror(err);
+
+    // Release resources
+    deinit();
+
     return false;
   }
 
-  struct msghdr message = {
-                            .msg_name = nullptr,
-                            .msg_namelen = 0,
-                            .msg_iov = nullptr,
-                            .msg_iovlen = 0,
-                            .msg_control = nullptr,
-                            .msg_controllen = 0,
-                            .msg_flags = 0
-                          };
-
-  int retcode = recvmsg(socket_id_, &message, 0);
-  if (retcode < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+  try
   {
-    close(socket_id_);
-    socket_id_ = -1;
-    return false;
-  }
+    if (!event_loop_->register_event(&socket_evt_id_, socket_id_, EPOLLIN, [this](uint32_t mask) { on_socket_event(mask); }))
+    {
+      std::cerr << "Failed to register socket with event loop" << std::endl;
 
-  if (!event_loop_->register_event(&socket_evt_id_, socket_id_, EPOLLIN, [this](uint32_t mask) { on_socket_event(mask); }))
+      // Release resources
+      deinit();
+
+      return false;
+    }
+  }
+  catch (const std::exception& e)
   {
-    std::cerr << "Failed to register socket with event loop" << std::endl;
-    close(socket_id_);
-    socket_id_ = -1;
+    std::cerr << e.what() << '\n';
+
+    deinit();
+
     return false;
   }
 
+  broken_ = false;
   return true;
 }
 

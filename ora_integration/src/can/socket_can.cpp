@@ -178,16 +178,18 @@ bool SocketCanIntf::read_nonblocking(const bool discard)
   struct can_frame frame;
   struct cmsghdr ctrlmsg;
 
-  struct iovec vec = {.iov_base = &frame, .iov_len = sizeof(frame)};
-  struct msghdr message = {
-                            .msg_name = nullptr,
-                            .msg_namelen = 0,
-                            .msg_iov = &vec, 
-                            .msg_iovlen = 1,
-                            .msg_control = &ctrlmsg,
-                            .msg_controllen = sizeof(ctrlmsg),
-                            .msg_flags = 0
-                          };
+  struct iovec vec;
+  vec.iov_base = &frame;
+  vec.iov_len = sizeof(frame);
+
+  struct msghdr message;
+  message.msg_name = nullptr;
+  message.msg_namelen = 0;
+  message.msg_iov = &vec;
+  message.msg_iovlen = 1;
+  message.msg_control = &ctrlmsg;
+  message.msg_controllen = sizeof(ctrlmsg);
+  message.msg_flags = 0;
 
   ssize_t n_received = recvmsg(socket_id_, &message, MSG_DONTWAIT);
   if (n_received < 0)

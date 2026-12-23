@@ -63,10 +63,9 @@ bool EpollEventLoop::register_event(EvtId* p_evt, int fd, uint32_t events, const
   auto ptr = ctx.get();
   events_.push_back(std::move(ctx));
 
-  struct epoll_event ev = {
-    .events = events,
-    .data = { .ptr = ptr }
-  };
+  struct epoll_event ev;
+  ev.events = events;
+  ev.data.ptr = ptr;
 
   // Add the epoll events to the epollfd
   if (epoll_ctl(epollfd, EPOLL_CTL_ADD, fd, &ev) == -1)
@@ -107,7 +106,7 @@ bool EpollEventLoop::deregister_event(EvtId evt)
   return true;
 }
 
-bool EpollEventLoop::prepare_run()
+bool EpollEventLoop::prepare_run() noexcept
 {
   // Consume the counter by reading the shutdown_fd_
   uint64_t val;
@@ -183,7 +182,7 @@ void EpollEventLoop::drop_event(EvtId evt)
   }
 }
 
-bool EpollEventLoop::stop_loop()
+bool EpollEventLoop::stop_loop() noexcept
 {
   stop_requested_ = true;
 
@@ -208,9 +207,26 @@ bool EpollEventLoop::stop_requested()
 
 void EpollEventLoop::on_shutdown_event(uint32_t event_mask)
 {
+  (void)event_mask;
   // Consume the counter by reading the shutdown_fd_
   uint64_t val;
-  read(shutdown_fd_, &val, sizeof(val));
+
+  while (read(shutdown_fd_, &val, sizeof(val)) != sizeof(val))
+  {
+    auto err = errno;
+    if (err != EINTR)
+    {
+      if (err == EAGAIN)
+      {
+        return;
+      }
+      else
+      {
+        std::cerr << "Error (" << std::to_string(err) << ") occurred during shutdown event: " << std::strerror(err);
+        return;
+      }
+    }
+  }
 }
 
 bool EpollEvent::init(EpollEventLoop* event_loop, const Callback& callback)

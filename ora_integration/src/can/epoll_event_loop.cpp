@@ -80,12 +80,30 @@ bool EpollEventLoop::deregister_event(EvtId evt)
   return true;
 }
 
-void EpollEventLoop::prepare_run()
+bool EpollEventLoop::prepare_run()
 {
-  if (stop_requested_)
+  // Consume the counter by reading the shutdown_fd_
+  uint64_t val;
+  while (read(shutdown_fd_, &val, sizeof(val)) != sizeof(val))
   {
-    stop_requested_ = false;
+    auto err = errno;
+    if (err != EINTR)
+    {
+      if (err == EAGAIN)
+      {
+        break;
+      }
+      else
+      {
+        std::cerr << "Error (" << std::to_string(err) << ") occurred when preparing run: " << std::strerror(err);
+        return false;
+      }
+    }
   }
+
+  n_triggered_events_ = 0;
+  stop_requested_ = false;
+  return true;
 }
 
 bool EpollEventLoop::run()

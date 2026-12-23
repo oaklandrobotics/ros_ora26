@@ -9,6 +9,8 @@
 #include <unistd.h>
 #include <memory>
 #include <atomic>
+#include <cerrno>
+#include <cstring>
 
 using std::placeholders::_1;
 using Callback = std::function<void(uint32_t)>;
@@ -29,7 +31,7 @@ class EpollEventLoop
 
     bool register_event(EvtId* p_evt, int fd, uint32_t events, const Callback& callback);
     bool deregister_event(EvtId evt);
-    void prepare_run();
+    bool prepare_run() noexcept;
     bool run();
     void drop_event(EvtId evt);
     bool stop_loop() noexcept;

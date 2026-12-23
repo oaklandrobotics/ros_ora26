@@ -31,7 +31,7 @@ class EpollEventLoop
 
     bool register_event(EvtId* p_evt, int fd, uint32_t events, const Callback& callback);
     bool deregister_event(EvtId evt);
-    bool prepare_run() noexcept;
+    bool prepare_run();
     bool run();
     void drop_event(EvtId evt);
     bool stop_loop() noexcept;

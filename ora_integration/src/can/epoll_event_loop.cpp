@@ -5,23 +5,50 @@ EpollEventLoop::EpollEventLoop()
   // Open an epoll file descriptor (epollfd) to monitor for CAN events
   epollfd = epoll_create1(EPOLL_CLOEXEC);
 
+  if (epollfd == -1)
+  {
+    throw std::system_error(errno, std::generic_category(), "Error occurred when attempting to open epoll file descriptor");
+  }
+
   // Create eventfd used for shutdown
   shutdown_fd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
 
+  if (shutdown_fd_ == -1)
+  {
+    auto err = errno;
+
+    close(epollfd);
+    throw std::system_error(err, std::generic_category(), "Error occurred when attempting to create shutdown file descriptor");
+  }
+
   // Register that event to call during shutdown
   // Pass a blank callback
-  register_event(
-    &shutdown_ctx, shutdown_fd_, EPOLLIN,
-    [this](uint32_t event_mask)
+  try
+  {
+    auto reg = register_event(
+      &shutdown_ctx, shutdown_fd_, EPOLLIN,
+      [this](uint32_t event_mask)
+      {
+        on_shutdown_event(event_mask);
+      }
+    );
+
+    if (!reg)
     {
-      on_shutdown_event(event_mask);
+      throw std::runtime_error("Error occurred when attempting to create shutdown event");
     }
-  );
+  }
+  catch (...)
+  {
+    close(shutdown_fd_);
+    close(epollfd);
+    
+    throw;
+  }
 }
 
 EpollEventLoop::~EpollEventLoop()
 {
-  deregister_event(shutdown_ctx);
   close(shutdown_fd_);
   close(epollfd);
 }

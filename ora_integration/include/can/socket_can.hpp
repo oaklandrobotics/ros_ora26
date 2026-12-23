@@ -19,7 +19,7 @@ class SocketCanIntf
       FrameProcessor frame_processor,
       ErrorProcessor error_processor
     );
-    void deinit();
+    bool deinit();
     bool send_can_frame(const can_frame& frame);
 
     bool read_nonblocking(const bool discard);

@@ -81,27 +81,48 @@ bool SocketCanIntf::init(
   return true;
 }
 
-void SocketCanIntf::deinit()
+bool SocketCanIntf::deinit()
 {
+  bool close_success = true;
+  broken_ = true;
+
   // Event will deregister if it exists in the event_loop_
   if (socket_evt_id_ != nullptr)
   {
-    if (event_loop_->deregister_event(socket_evt_id_))
+    if (event_loop_ != nullptr)
     {
-      socket_evt_id_ = nullptr;
+      if (event_loop_->deregister_event(socket_evt_id_))
+      {
+        socket_evt_id_ = nullptr;
+      }
+      else
+      {
+        return false;
+      }
+    }
+    else
+    {
+      std::cerr << "Ownership violation in socket";
+      return false;
     }
   }
+  event_loop_ = nullptr;
 
   if (socket_id_ != -1)
   {
-    close(socket_id_);
+    close_success = close(socket_id_) == 0;
+    if (!close_success)
+    {
+      const auto err = errno;
+      std::cerr << "Error (" << std::to_string(err) << ") occurred when closing socket: " << std::strerror(err);
+    }
   }
 
   socket_id_ = -1;
-  event_loop_ = nullptr;
   frame_processor_ = nullptr;
   error_processor_ = nullptr;
-  broken_ = true;
+
+  return close_success;
 }
 
 bool SocketCanIntf::send_can_frame(const can_frame& frame)

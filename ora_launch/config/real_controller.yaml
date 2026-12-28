@@ -25,6 +25,9 @@ diff_cont:
     position_feedback: false
     open_loop: false
 
+    pose_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.01]
+    twist_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.01]
+
 joint_broad:
   ros__parameters:
     extra_joints:

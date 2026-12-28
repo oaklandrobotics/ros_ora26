@@ -79,7 +79,7 @@ ekf_filter_node_odom:
         odom0_config: [false, false, false,
                        false, false, false,
                        true,  true,  false,
-                       false, false, true,
+                       false, false, false,
                        false, false, false]
 
         #             [x_pos,    y_pos,     z_pos,
@@ -205,7 +205,7 @@ ekf_filter_node_map:
     odom0_config: [false, false, false,
                    false, false, false,
                    true,  true,  false,
-                   false, false, true,
+                   false, false, false,
                    false, false, false]
     odom0_queue_size: 2
     odom0_nodelay: false

@@ -65,7 +65,7 @@ public:
   CallbackReturn on_error(const State &) override;
 
 private:
-  static inline const std::string diagnostic_topic_ = "imu_interface/diagnostics";
+  static inline const std::string diagnostic_topic_ = "diagnostics";
 
   static inline constexpr std::uint8_t k_cov_1d_array_size = 9;
   static inline constexpr std::uint8_t k_x_variance_index = 0;
@@ -118,7 +118,7 @@ private:
   );
 
   // Publisher
-  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticStatus>::SharedPtr diag_publisher_;
+  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diag_publisher_;
   rclcpp_lifecycle::LifecyclePublisher<sensor_msgs::msg::Imu>::SharedPtr imu_publisher_;
 
   sensor_msgs::msg::Imu imu_msg_;

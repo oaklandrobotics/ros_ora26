@@ -13,7 +13,7 @@ ImuInterface::ImuInterface(const rclcpp::NodeOptions& options) : LifecycleNode("
   initialize_imu_cov();
 
   // Initialize diagnostics
-  diag_publisher_ = rclcpp::create_publisher<diagnostic_msgs::msg::DiagnosticStatus>(
+  diag_publisher_ = rclcpp::create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
     this,
     diagnostic_topic_,
     10
@@ -464,45 +464,47 @@ void ImuInterface::publish_imu_message()
 
 void ImuInterface::diagnosticCallback()
 {
-  auto diag_msg = diagnostic_msgs::msg::DiagnosticStatus();
-  diag_msg.name = "imu_interface";
-  diag_msg.hardware_id = can_intf_name_;
+  auto diag_array = diagnostic_msgs::msg::DiagnosticArray();
+  auto diag_status = diagnostic_msgs::msg::DiagnosticStatus();
+  diag_status.name = "imu_interface";
+  diag_status.hardware_id = can_intf_name_;
   auto sock_err = sock_err_.load();
 
   if (sock_err != 0)
   {
-    diag_msg.message = "Hardware interface is broken!";
-    diag_msg.level = diagnostic_msgs::msg::DiagnosticStatus::ERROR;
+    diag_status.message = "Hardware interface is broken!";
+    diag_status.level = diagnostic_msgs::msg::DiagnosticStatus::ERROR;
 
     auto keyVal = diagnostic_msgs::msg::KeyValue();
     keyVal.key = "socket error";
     keyVal.value = "(" + std::to_string(sock_err) + "): " + std::strerror(sock_err);
-    diag_msg.values.push_back(keyVal);
+    diag_status.values.push_back(keyVal);
   }
   else
   {
     switch (this->get_current_state().id())
     {
       case lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED:
-        diag_msg.message = "Not initialized";
-        diag_msg.level = diagnostic_msgs::msg::DiagnosticStatus::WARN;
+        diag_status.message = "Not initialized";
+        diag_status.level = diagnostic_msgs::msg::DiagnosticStatus::WARN;
         break;
       case lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE:
-        diag_msg.message = "Configured, not operating";
-        diag_msg.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+        diag_status.message = "Configured, not operating";
+        diag_status.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
         break;
       case lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE:
         // TODO: Add diagnostics for stale IMU messages
-        diag_msg.message = "Operating normally";
-        diag_msg.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+        diag_status.message = "Operating normally";
+        diag_status.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
         break;
       default:
-        diag_msg.message = "imu_interface is in an unknown lifecycle state!";
-        diag_msg.level = diagnostic_msgs::msg::DiagnosticStatus::ERROR;
+        diag_status.message = "imu_interface is in an unknown lifecycle state!";
+        diag_status.level = diagnostic_msgs::msg::DiagnosticStatus::ERROR;
     }
   }
 
-  diag_publisher_->publish(diag_msg);
+  diag_array.status.push_back(diag_status);
+  diag_publisher_->publish(diag_array);
 }
 
 void ImuInterface::robotStateCallback(

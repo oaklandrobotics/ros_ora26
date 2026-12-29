@@ -27,3 +27,14 @@ launch:
       - name: "imu_frame"
         value: "$(var imu_frame)"
     unless: "$(var use_sim_time)"
+
+- node:
+    pkg: "ora_integration"
+    exec: "integration_manager"
+    name: "integration_manager"
+    output: "screen"
+    param:
+      - name: "managed_node_names"
+        value:
+          - "imu_interface"
+    unless: "$(var use_sim_time)"

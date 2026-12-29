@@ -22,9 +22,18 @@ add_executable(imu_interface
   src/can/epoll_event_loop.cpp
 )
 
+add_executable(integration_manager
+  src/integration_manager.cpp
+)
+
 ament_target_dependencies(imu_interface
   rclcpp ament_index_cpp rclcpp_lifecycle lifecycle_msgs
   std_srvs sensor_msgs diagnostic_msgs ora_interfaces
+)
+
+ament_target_dependencies(integration_manager
+  rclcpp ament_index_cpp rclcpp_lifecycle lifecycle_msgs
+  std_srvs diagnostic_msgs
 )
 
 if(BUILD_TESTING)
@@ -46,6 +55,7 @@ install(DIRECTORY
 
 install(TARGETS
   imu_interface
+  integration_manager
   DESTINATION lib/${PROJECT_NAME}
 )
 

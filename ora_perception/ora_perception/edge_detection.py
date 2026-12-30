@@ -198,7 +198,7 @@ class EdgeDetectionNode(Node):
     free_mask = cv2.bitwise_and(free_mask, self.roi_mask)
 
     line_points = self.image_to_depth(clean_lines, cv_depth, stride=1)
-    free_space_points = self.image_to_depth(free_mask, cv_depth, stride=10)
+    free_space_points = self.image_to_depth(free_mask, cv_depth, stride=5)
 
     return line_points, free_space_points
 

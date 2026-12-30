@@ -35,6 +35,7 @@
   gz_topic_name: "/depth_camera/camera_info"
   ros_type_name: "sensor_msgs/msg/CameraInfo"
   gz_type_name: "gz.msgs.CameraInfo"
+  frame_id: "camera_link_optical"
   direction: GZ_TO_ROS
 
 # bridge the raw depth image (32FC1 encoding)
@@ -42,6 +43,7 @@
   gz_topic_name: "/depth_camera/depth_image"
   ros_type_name: "sensor_msgs/msg/Image"
   gz_type_name: "gz.msgs.Image"
+  frame_id: "camera_link_optical"
   direction: GZ_TO_ROS
 
 # bridge depth camera points (pointcloud2 object)
@@ -56,4 +58,5 @@
   gz_topic_name: "/depth_camera/image"
   ros_type_name: "sensor_msgs/msg/Image"
   gz_type_name: "gz.msgs.Image"
+  frame_id: "camera_link_optical"
   direction: GZ_TO_ROS

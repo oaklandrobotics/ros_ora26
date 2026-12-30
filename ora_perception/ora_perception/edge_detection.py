@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 
+# ROS imports
 import rclpy
+from rclpy.node import Node
 import message_filters
-from rclpy.node import Node 
 from sensor_msgs.msg import Image, CameraInfo, PointCloud2
-from cv_bridge import CvBridge
-import cv2
-import numpy as np
 from sensor_msgs_py import point_cloud2 as pc2
 from rcl_interfaces.msg import ParameterDescriptor, IntegerRange
+from cv_bridge import CvBridge
+
+# CV imports
+import cv2
+import numpy as np
 
 # Topic names
 EDGE_POINTS_TOPIC = '/filtered/lines'
@@ -24,23 +27,17 @@ HORIZON_LINE = 0.278
 MIN_DEPTH = 0
 MAX_DEPTH = 10
 
-def make_free_space_mask(lines_mask, valid_mask, dilation_radius):
-  """Exclude detected lines and a pixel margin from the clearing region."""
-  kernel_size = 2 * dilation_radius + 1
-  protected_lines = cv2.dilate(
-    lines_mask, np.ones((kernel_size, kernel_size), np.uint8), iterations=1
-  )
-  return cv2.bitwise_and(cv2.bitwise_not(protected_lines), valid_mask)
-
 class EdgeDetectionNode(Node):
   def __init__(self):
     super().__init__('edge_detection_node')
 
     self.bridge = CvBridge()
     self.camera_model = None
+    self.roi_mask = None
+
     # Radius 2 preserves the existing 5x5 protection kernel. Read-only because
     # the kernel is configured at startup; restart the node to change it.
-    self.free_space_dilation_radius = self.declare_parameter(
+    free_space_dilation_radius = self.declare_parameter(
       'free_space_dilation_radius', 2,
       ParameterDescriptor(
         description='Pixel margin around detected lines excluded from clearing.',
@@ -48,6 +45,12 @@ class EdgeDetectionNode(Node):
         integer_range=[IntegerRange(from_value=0, to_value=100, step=1)]
       )
     ).value
+    dilation_kernel_size = 2 * free_space_dilation_radius + 1
+
+    # Create morphological kernels
+    self.opening_kernel = np.ones((3, 3), np.uint8)
+    self.closing_kernel = np.ones((5, 5), np.uint8)
+    self.dilation_kernel = np.ones((dilation_kernel_size, dilation_kernel_size), np.uint8)
 
     # Set the topic name based on use_sim_time
     self.use_sim_time = self.get_parameter('use_sim_time').value
@@ -76,7 +79,7 @@ class EdgeDetectionNode(Node):
 
     # Messages from image_sub and depth_sub must be synced for accuracy.
     self.time_sync = message_filters.ApproximateTimeSynchronizer((self.image_sub, self.depth_sub), 10, slop=0.1)
-    self.time_sync.registerCallback(self.detect_edges)
+    self.time_sync.registerCallback(self.image_callback)
 
     self.get_logger().info('Edge detection node started.')
 
@@ -92,7 +95,41 @@ class EdgeDetectionNode(Node):
         'cy': msg.k[5]
     }
 
-  def image_to_depth(self, thresholded_image: Image, image_depth: Image, stride: int = 1):
+  def mask_generation(self, image):
+    # Create masking frame
+    if self.roi_mask is None:
+      self.roi_mask = np.zeros(image.shape[:2], dtype=np.uint8)
+      h, w = image.shape[:2]
+
+      # Horizon Line Mask
+      cv2.rectangle(self.roi_mask, (0, int(HORIZON_LINE * h)), (w, h), 255, -1)
+
+      # Robot Frame Mask
+      # [Bottom left, Top left, Top right, Bottom right]
+      if (self.use_sim_time == True):
+        # Simulated camera
+        robot_mask_points = np.array([[0.256, 1], [0.367, 0.556], [0.634, 0.556], [0.746, 1]])
+      else:
+        # Real camera
+        robot_mask_points = np.array([[0.230, 1], [0.322, 0.675], [0.748, 0.675], [0.867, 1]])
+
+      pixel_points = robot_mask_points.copy()
+      pixel_points[:, 0] *= (w - 1)
+      pixel_points[:, 1] *= (h - 1)
+      pixel_points = pixel_points.astype(np.int32)
+
+      pixel_points = pixel_points.reshape((4, 1, 2))
+      cv2.fillPoly(self.roi_mask, [pixel_points], 0)
+
+  """Exclude detected lines and a pixel margin from the clearing region."""
+  def make_free_space_mask(self, lines_mask, valid_mask):
+    protected_lines = cv2.dilate(
+      lines_mask, self.dilation_kernel, iterations=1
+    )
+
+    return cv2.bitwise_and(cv2.bitwise_not(protected_lines), valid_mask)
+
+  def image_to_depth(self, thresholded_image, image_depth, stride: int = 1):
     # Find every pixel (u,v) within the threshold and get it's depth(z)
     v_indices, u_indices = np.where(thresholded_image > 0)
 
@@ -128,7 +165,62 @@ class EdgeDetectionNode(Node):
 
     return points
 
-  def detect_edges(self, image_raw: Image, image_depth: Image):
+  def detect_edges(self, cv_raw, cv_depth):
+    # Image Processing (Grayscale + Blur)
+    grey_scale = cv2.cvtColor(cv_raw, cv2.COLOR_BGR2GRAY)
+    blur = cv2.GaussianBlur(grey_scale, (BLUR_KERNEL_SIZE, BLUR_KERNEL_SIZE), 0)
+
+    # Thresholding to find 'White' edges
+    _, lines_threshold = cv2.threshold(blur, LINE_LOWER_BOUND, LINE_UPPER_BOUND, cv2.THRESH_BINARY)
+
+    # Create a mask to convert into depth
+    lines_mask = cv2.bitwise_and(lines_threshold, self.roi_mask)
+
+    # Morphological operations to clean mask
+    # Opening followed by closing should reduce noise and re-fill lines
+    clean_lines = cv2.morphologyEx(
+      lines_mask,
+      cv2.MORPH_OPEN,
+      self.opening_kernel,
+      iterations=1
+    )
+    clean_lines = cv2.morphologyEx(
+      clean_lines,
+      cv2.MORPH_CLOSE,
+      self.closing_kernel,
+      iterations=1
+    )
+
+    # Dilate the clean lines to create a layer between the lines and free space
+    free_mask = self.make_free_space_mask(clean_lines, self.roi_mask)
+
+    line_points = self.image_to_depth(clean_lines, cv_depth, stride=2)
+    free_space_points = self.image_to_depth(free_mask, cv_depth, stride=10)
+
+    return line_points, free_space_points
+
+  def publish_debug_img(self, cv_raw, raw_header):
+    # Pubished the masked *color* image
+    color_mask_cv = cv2.bitwise_and(cv_raw, cv_raw, mask=self.roi_mask)
+    color_mask_ros = Image()
+    color_mask_ros = self.bridge.cv2_to_imgmsg(color_mask_cv, 'bgr8')
+    color_mask_ros.header = raw_header
+    self.masked_img_pub.publish(color_mask_ros)
+
+  def publish_pc(self, depth_header, line_points, free_space_points):
+    # Create and Publish PointCloud2
+    lines_pc_msg = pc2.create_cloud_xyz32(depth_header, line_points)
+    free_pc_msg = pc2.create_cloud_xyz32(depth_header, free_space_points)
+
+    lines_pc_msg.header.stamp = depth_header.stamp
+    lines_pc_msg.header.frame_id = depth_header.frame_id
+    free_pc_msg.header.stamp = depth_header.stamp
+    free_pc_msg.header.frame_id = depth_header.frame_id
+
+    self.line_publisher.publish(lines_pc_msg)
+    self.free_space_publisher.publish(free_pc_msg)
+
+  def image_callback(self, image_raw: Image, image_depth: Image):
     if self.camera_model is None:
       self.get_logger().warn('Waiting for CameraInfo...')
       return
@@ -137,81 +229,10 @@ class EdgeDetectionNode(Node):
     cv_raw = self.bridge.imgmsg_to_cv2(image_raw, 'bgr8')
     cv_depth = self.bridge.imgmsg_to_cv2(image_depth, '32FC1')
 
-    # Image Processing (Grayscale + Blur)
-    grey_scale = cv2.cvtColor(cv_raw, cv2.COLOR_BGR2GRAY)
-    blur = cv2.GaussianBlur(grey_scale, (BLUR_KERNEL_SIZE, BLUR_KERNEL_SIZE), 0)
-
-    # Masking (Top of frame to near horizon line)
-    mask = np.zeros(cv_raw.shape[:2], dtype=np.uint8)
-    h, w = cv_raw.shape[:2]
-    cv2.rectangle(mask, (0, int(HORIZON_LINE * h)), (w, h), 255, -1)
-
-    # Masking visible part of robot in frame
-    # [Bottom left, Top left, Top right, Bottom right]
-    if self.use_sim_time == True: #Simulated camera
-      robot_mask_points = np.array([[0.2, 1], [0.3, 0.556], [0.7, 0.556], [0.8, 1]])
-    else: # Real camera
-      robot_mask_points = np.array([[0.230, 1], [0.322, 0.675], [0.748, 0.675], [0.867, 1]])
-
-    pixel_points = robot_mask_points.copy()
-    pixel_points[:, 0] *= (w - 1)
-    pixel_points[:, 1] *= (h - 1)
-    pixel_points = pixel_points.astype(np.int32)
-
-    pixel_points = pixel_points.reshape((4, 1, 2))
-    cv2.fillPoly(mask, [pixel_points], 0)
-
-    # Pubished the masked *color* image
-    color_mask_cv = cv2.bitwise_and(cv_raw, cv_raw, mask=mask)
-    color_mask_ros = Image()
-    color_mask_ros = self.bridge.cv2_to_imgmsg(color_mask_cv, 'bgr8')
-    color_mask_ros.header = image_raw.header
-    self.masked_img_pub.publish(color_mask_ros)
-
-    # Thresholding to find 'White' edges
-    _, lines_threshold = cv2.threshold(blur, LINE_LOWER_BOUND, LINE_UPPER_BOUND, cv2.THRESH_BINARY)
-
-    # Create a mask to convert into depth
-    lines_mask = cv2.bitwise_and(lines_threshold, mask)
-
-    # Morphological operations to clean mask
-    # Opening followed by closing should reduce noise and re-fill lines
-    clean_lines = cv2.morphologyEx(
-      lines_mask,
-      cv2.MORPH_OPEN,
-      np.ones((3, 3), np.uint8),
-      iterations=1
-    )
-    clean_lines = cv2.morphologyEx(
-      lines_mask,
-      cv2.MORPH_CLOSE,
-      np.ones((5, 5), np.uint8),
-      iterations=1
-    )
-
-    # Dilate the clean lines to create a layer between the lines and free space
-    free_mask = make_free_space_mask(
-      clean_lines, mask, self.free_space_dilation_radius
-    )
-
-    lines_points = self.image_to_depth(clean_lines, cv_depth, stride=2)
-    free_points = self.image_to_depth(free_mask, cv_depth, stride=10)
-
-    # Create and Publish PointCloud2
-    lines_pc_msg = pc2.create_cloud_xyz32(image_depth.header, lines_points)
-    free_pc_msg = pc2.create_cloud_xyz32(image_depth.header, free_points)
-
-    if self.use_sim_time == True:
-      lines_pc_msg.header.frame_id = 'camera_link_optical'
-      free_pc_msg.header.frame_id = 'camera_link_optical'
-    else:
-      lines_pc_msg.header.stamp = self.get_clock().now().to_msg()
-      lines_pc_msg.header.frame_id = 'zed_left_camera_frame_optical'
-      free_pc_msg.header.stamp = self.get_clock().now().to_msg()
-      free_pc_msg.header.frame_id = 'zed_left_camera_frame_optical'
-
-    self.line_publisher.publish(lines_pc_msg)
-    self.free_space_publisher.publish(free_pc_msg)
+    self.mask_generation(cv_raw)
+    self.publish_debug_img(cv_raw, image_raw.header)
+    line_points, free_space_points = self.detect_edges(cv_raw, cv_depth)
+    self.publish_pc(image_depth.header, line_points, free_space_points)
 
 def main(args=None):
     rclpy.init(args=args)

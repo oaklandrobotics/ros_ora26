@@ -66,10 +66,6 @@ target_link_libraries(semantic_segmentation_layer
     ${vision_msgs_TARGETS}
 )
 
-add_executable(navigation_manager
-  src/navigation_manager.cpp
-  src/gps_waypoint_follower.cpp
-)
 ament_target_dependencies(navigation_manager
   rclcpp rclcpp_action ament_index_cpp std_msgs std_srvs  geographic_msgs geometry_msgs
   nav2_msgs ora_interfaces

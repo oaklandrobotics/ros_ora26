@@ -130,14 +130,13 @@ class EdgeDetectionNode(Node):
     return cv2.bitwise_and(cv2.bitwise_not(protected_lines), valid_mask)
 
   def image_to_depth(self, thresholded_image, image_depth, stride: int = 1):
-    # Find every pixel (u,v) within the threshold and get it's depth(z)
-    v_indices, u_indices = np.where(thresholded_image > 0)
+    # Downsample the image
+    strided_img = thresholded_image[::stride, ::stride]
 
-    # Downsample the image if stride > 1
-    # This should take 1 pixel every stride, reducing the amount of work
-    if stride > 1:
-      v_indices = v_indices[::stride]
-      u_indices = u_indices[::stride]
+    # Find every pixel (u,v) within the threshold and get it's depth(z)
+    v_strided, u_strided = np.where(strided_img > 0)
+    v_indices = v_strided * stride
+    u_indices = u_strided * stride
 
     depths = image_depth[v_indices, u_indices]
 
@@ -194,7 +193,11 @@ class EdgeDetectionNode(Node):
     # Dilate the clean lines to create a layer between the lines and free space
     free_mask = self.make_free_space_mask(clean_lines, self.roi_mask)
 
-    line_points = self.image_to_depth(clean_lines, cv_depth, stride=2)
+    # Reapply mask to ensure no points outside of roi
+    clean_lines = cv2.bitwise_and(clean_lines, self.roi_mask)
+    free_mask = cv2.bitwise_and(free_mask, self.roi_mask)
+
+    line_points = self.image_to_depth(clean_lines, cv_depth, stride=1)
     free_space_points = self.image_to_depth(free_mask, cv_depth, stride=10)
 
     return line_points, free_space_points

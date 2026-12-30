@@ -6,6 +6,17 @@
 #include <linux/can/raw.h>
 #include <string>
 #include <functional>
+#include <unistd.h>
+#include <cstring>
+#include <iostream>
+#include <sys/socket.h>
+#include <sys/uio.h>
+#include <sys/types.h>
+#include <linux/can.h>
+#include <linux/can/raw.h>
+#include <cerrno>
+#include <net/if.h>
+#include <sys/ioctl.h>
 
 using FrameProcessor = std::function<void(const can_frame&)>;
 using ErrorProcessor = std::function<void(const int)>;
@@ -19,7 +30,7 @@ class SocketCanIntf
       FrameProcessor frame_processor,
       ErrorProcessor error_processor
     );
-    void deinit();
+    bool deinit();
     bool send_can_frame(const can_frame& frame);
 
     bool read_nonblocking(const bool discard);

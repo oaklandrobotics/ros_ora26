@@ -13,6 +13,7 @@ find_package(rclcpp_lifecycle REQUIRED)
 find_package(lifecycle_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 find_package(ora_interfaces REQUIRED)
 
 add_executable(imu_interface
@@ -21,9 +22,18 @@ add_executable(imu_interface
   src/can/epoll_event_loop.cpp
 )
 
+add_executable(integration_manager
+  src/integration_manager.cpp
+)
+
 ament_target_dependencies(imu_interface
   rclcpp ament_index_cpp rclcpp_lifecycle lifecycle_msgs
-  std_srvs sensor_msgs ora_interfaces
+  std_srvs sensor_msgs diagnostic_msgs ora_interfaces
+)
+
+ament_target_dependencies(integration_manager
+  rclcpp ament_index_cpp rclcpp_lifecycle lifecycle_msgs
+  std_srvs diagnostic_msgs
 )
 
 if(BUILD_TESTING)
@@ -45,6 +55,7 @@ install(DIRECTORY
 
 install(TARGETS
   imu_interface
+  integration_manager
   DESTINATION lib/${PROJECT_NAME}
 )
 

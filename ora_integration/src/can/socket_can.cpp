@@ -1,15 +1,5 @@
 #include "../../include/can/socket_can.hpp"
-#include <unistd.h>
-#include <cstring>
-#include <iostream>
-#include <sys/socket.h>
-#include <sys/uio.h>
-#include <sys/types.h>
-#include <linux/can.h>
-#include <linux/can/raw.h>
-#include <cerrno>
-#include <net/if.h>
-#include <sys/ioctl.h>
+
 
 bool SocketCanIntf::init(
   const std::string& interface,
@@ -18,75 +8,128 @@ bool SocketCanIntf::init(
   ErrorProcessor error_processor
 )
 {
-  broken_ = false;
+  if (
+    socket_id_ != -1 ||
+    socket_evt_id_ != nullptr ||
+    event_loop_ != nullptr ||
+    event_loop == nullptr ||
+    frame_processor == nullptr ||
+    error_processor == nullptr
+  )
+  {
+    return false;
+  }
+
   interface_ = interface;
   event_loop_ = event_loop;
   frame_processor_ = std::move(frame_processor);
   error_processor_ = std::move(error_processor);
-  socket_id_ = socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK, CAN_RAW);
+  socket_id_ = socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW);
   if (socket_id_ == -1)
   {
-    std::cerr << "Failed to create socket" << std::endl;
+    auto err = errno;
+    std::cerr << "Error (" << std::to_string(err) << ") occurred when attempting to creating socket: " << std::strerror(err);
+
+    // Release resources
+    deinit();
+
     return false;
   }
 
-  struct ifreq ifr;
-  std::strcpy(ifr.ifr_name, interface_.c_str());
-  if (ioctl(socket_id_, SIOCGIFINDEX, &ifr) == -1)
+  auto intf_index = if_nametoindex(interface_.c_str());
+  if (intf_index == 0)
   {
-    std::cerr << "Failed to get interface index" << std::endl;
-    close(socket_id_);
+    auto err = errno;
+    std::cerr << "Error (" << std::to_string(err) << ") occurred when getting index of network interface: " << std::strerror(err);
+
+    // Release resources
+    deinit();
+
     return false;
   }
 
   struct sockaddr_can addr;
   std::memset(&addr, 0, sizeof(addr));
   addr.can_family = AF_CAN;
-  addr.can_ifindex = ifr.ifr_ifindex;
+  addr.can_ifindex = intf_index;
   if (bind(socket_id_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == -1)
   {
-    std::cerr << "Failed to bind socket" << std::endl;
-    close(socket_id_);
+    auto err = errno;
+    std::cerr << "Error (" << std::to_string(err) << ") occurred when attempting to bind socket: " << std::strerror(err);
+
+    // Release resources
+    deinit();
+
     return false;
   }
 
-  struct msghdr message = {
-                            .msg_name = nullptr,
-                            .msg_namelen = 0,
-                            .msg_iov = nullptr,
-                            .msg_iovlen = 0,
-                            .msg_control = nullptr,
-                            .msg_controllen = 0,
-                            .msg_flags = 0
-                          };
-
-  int retcode = recvmsg(socket_id_, &message, 0);
-  if (retcode < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+  try
   {
-    close(socket_id_);
-    socket_id_ = 0;
-    return false;
-  }
+    if (!event_loop_->register_event(&socket_evt_id_, socket_id_, EPOLLIN, [this](uint32_t mask) { on_socket_event(mask); }))
+    {
+      std::cerr << "Failed to register socket with event loop" << std::endl;
 
-  if (!event_loop_->register_event(&socket_evt_id_, socket_id_, EPOLLIN, [this](uint32_t mask) { on_socket_event(mask); }))
+      // Release resources
+      deinit();
+
+      return false;
+    }
+  }
+  catch (const std::exception& e)
   {
-    std::cerr << "Failed to register socket with event loop" << std::endl;
-    close(socket_id_);
-    socket_id_ = 0;
+    std::cerr << e.what() << '\n';
+
+    deinit();
+
     return false;
   }
 
+  broken_ = false;
   return true;
 }
 
-void SocketCanIntf::deinit()
+bool SocketCanIntf::deinit()
 {
-  if (!broken_)
-  {
-    event_loop_->deregister_event(socket_evt_id_);
-  }
-  close(socket_id_);
+  bool close_success = true;
   broken_ = true;
+
+  // Event will deregister if it exists in the event_loop_
+  if (socket_evt_id_ != nullptr)
+  {
+    if (event_loop_ != nullptr)
+    {
+      if (event_loop_->deregister_event(socket_evt_id_))
+      {
+        socket_evt_id_ = nullptr;
+      }
+      else
+      {
+        return false;
+      }
+    }
+    else
+    {
+      std::cerr << "Ownership violation in socket";
+      return false;
+    }
+  }
+  event_loop_ = nullptr;
+
+  if (socket_id_ != -1)
+  {
+    close_success = close(socket_id_) == 0;
+    if (!close_success)
+    {
+      const auto err = errno;
+      std::cerr << "Error (" << std::to_string(err) << ") occurred when closing socket: " << std::strerror(err);
+    }
+  }
+
+  socket_id_ = -1;
+  frame_processor_ = nullptr;
+  error_processor_ = nullptr;
+
+  return close_success;
 }
 
 bool SocketCanIntf::send_can_frame(const can_frame& frame)
@@ -120,12 +163,11 @@ void SocketCanIntf::on_socket_event(uint32_t mask)
   }
   if (mask & EPOLLIN)
   {
-    while (read_nonblocking(false) && !broken_);
+    while (!broken_ && !event_loop_->stop_requested() && read_nonblocking(false));
   }
   if (mask & ~(EPOLLIN | EPOLLERR | EPOLLHUP))
   {
     std::cerr << "Unexpected socket flag: " << mask << std::endl;
-    deinit();
     return;
   }
   return;
@@ -136,16 +178,18 @@ bool SocketCanIntf::read_nonblocking(const bool discard)
   struct can_frame frame;
   struct cmsghdr ctrlmsg;
 
-  struct iovec vec = {.iov_base = &frame, .iov_len = sizeof(frame)};
-  struct msghdr message = {
-                            .msg_name = nullptr,
-                            .msg_namelen = 0,
-                            .msg_iov = &vec, 
-                            .msg_iovlen = 1,
-                            .msg_control = &ctrlmsg,
-                            .msg_controllen = sizeof(ctrlmsg),
-                            .msg_flags = 0
-                          };
+  struct iovec vec;
+  vec.iov_base = &frame;
+  vec.iov_len = sizeof(frame);
+
+  struct msghdr message;
+  message.msg_name = nullptr;
+  message.msg_namelen = 0;
+  message.msg_iov = &vec;
+  message.msg_iovlen = 1;
+  message.msg_control = &ctrlmsg;
+  message.msg_controllen = sizeof(ctrlmsg);
+  message.msg_flags = 0;
 
   ssize_t n_received = recvmsg(socket_id_, &message, MSG_DONTWAIT);
   if (n_received < 0)
@@ -177,7 +221,7 @@ bool SocketCanIntf::read_nonblocking(const bool discard)
 
 bool SocketCanIntf::discard_pending_frames()
 {
-  while (read_nonblocking(true) && !broken_);
+  while (!broken_ && !event_loop_->stop_requested() && read_nonblocking(true));
 
   return true;
 }

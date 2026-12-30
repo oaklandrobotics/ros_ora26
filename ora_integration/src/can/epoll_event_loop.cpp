@@ -3,25 +3,52 @@
 EpollEventLoop::EpollEventLoop()
 {
   // Open an epoll file descriptor (epollfd) to monitor for CAN events
-  epollfd = epoll_create1(0);
+  epollfd = epoll_create1(EPOLL_CLOEXEC);
+
+  if (epollfd == -1)
+  {
+    throw std::system_error(errno, std::generic_category(), "Error occurred when attempting to open epoll file descriptor");
+  }
 
   // Create eventfd used for shutdown
-  shutdown_fd_ = eventfd(0,0);
+  shutdown_fd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+
+  if (shutdown_fd_ == -1)
+  {
+    auto err = errno;
+
+    close(epollfd);
+    throw std::system_error(err, std::generic_category(), "Error occurred when attempting to create shutdown file descriptor");
+  }
 
   // Register that event to call during shutdown
   // Pass a blank callback
-  register_event(
-    &shutdown_ctx, shutdown_fd_, EPOLLIN,
-    [this](uint32_t event_mask)
+  try
+  {
+    auto reg = register_event(
+      &shutdown_ctx, shutdown_fd_, EPOLLIN,
+      [this](uint32_t event_mask)
+      {
+        on_shutdown_event(event_mask);
+      }
+    );
+
+    if (!reg)
     {
-      on_shutdown_event(event_mask);
+      throw std::runtime_error("Error occurred when attempting to create shutdown event");
     }
-  );
+  }
+  catch (...)
+  {
+    close(shutdown_fd_);
+    close(epollfd);
+    
+    throw;
+  }
 }
 
 EpollEventLoop::~EpollEventLoop()
 {
-  deregister_event(shutdown_ctx);
   close(shutdown_fd_);
   close(epollfd);
 }
@@ -29,23 +56,26 @@ EpollEventLoop::~EpollEventLoop()
 bool EpollEventLoop::register_event(EvtId* p_evt, int fd, uint32_t events, const Callback& callback)
 {
   // Associate a callback to each file descriptor
-  EventContext* ctx = new EventContext{ fd, callback };
+  std::unique_ptr<EventContext> ctx = std::make_unique<EventContext>();
+  ctx->fd = fd;
+  ctx->callback = callback;
 
-  struct epoll_event ev = {
-    .events = events,
-    .data = { .ptr = ctx }
-  };
+  auto ptr = ctx.get();
+  events_.push_back(std::move(ctx));
+
+  struct epoll_event ev;
+  ev.events = events;
+  ev.data.ptr = ptr;
 
   // Add the epoll events to the epollfd
   if (epoll_ctl(epollfd, EPOLL_CTL_ADD, fd, &ev) == -1)
   {
-    delete ctx; // Cleanup the dynamically allocated EventContext in case of failure
+    events_.pop_back(); // Cleanup the dynamically allocated EventContext in case of failure
     return false;
   }
 
-  if (p_evt) *p_evt = ctx;
+  if (p_evt) *p_evt = ptr;
 
-  n_events_++;
   return true;
 }
 
@@ -55,30 +85,66 @@ bool EpollEventLoop::deregister_event(EvtId evt)
   {
     return false;
   }
+
+  auto iter = std::find_if(events_.begin(), events_.end(), [evt](const auto & unique_ptr) {
+    return unique_ptr.get() == evt;
+  });
+
+  if (iter == events_.end())
+  {
+    return false;
+  }
+
   if (epoll_ctl(epollfd, EPOLL_CTL_DEL, evt->fd, nullptr) == -1)
   {
     return false;
   }
 
   drop_event(evt);
-  delete evt;
+  events_.erase(iter);
 
-  n_events_--;
+  return true;
+}
+
+bool EpollEventLoop::prepare_run() noexcept
+{
+  // Consume the counter by reading the shutdown_fd_
+  uint64_t val;
+  while (read(shutdown_fd_, &val, sizeof(val)) != sizeof(val))
+  {
+    auto err = errno;
+    if (err != EINTR)
+    {
+      if (err == EAGAIN)
+      {
+        break;
+      }
+      else
+      {
+        std::cerr << "Error (" << std::to_string(err) << ") occurred when preparing run: " << std::strerror(err);
+        return false;
+      }
+    }
+  }
+
+  n_triggered_events_ = 0;
+  stop_requested_ = false;
   return true;
 }
 
 bool EpollEventLoop::run()
 {
-  if (stop_)
-  {
-    stop_ = false;
-  }
-
   // Continue until there are no registered fds (Continue while CAN socket is registered)
-  while (n_events_) {
+  while (events_.size() > 0 && !stop_requested_)
+  {
     // Wait indefinitely for events to be triggered
-    n_triggered_events_ = epoll_wait(epollfd, triggered_events_, kMaxEventsPerIteration, -1);
-    
+    n_triggered_events_ = epoll_wait(epollfd, triggered_events_, kMaxEventsPerIteration, 100);
+
+    if (stop_requested_)
+    {
+      return true;
+    }
+
     if (n_triggered_events_ == -1)
     {
       return false;
@@ -87,15 +153,18 @@ bool EpollEventLoop::run()
     // Process each event returned by epoll_wait
     for (int i = 0; i < n_triggered_events_; ++i)
     {
-      EventContext* handler = static_cast<EventContext*>(triggered_events_[i].data.ptr);
+      if (triggered_events_[i].data.ptr != nullptr)
+      {
+        EventContext* handler = static_cast<EventContext*>(triggered_events_[i].data.ptr);
 
-      // Execute the callback associated with the fd
-      handler->callback(triggered_events_[i].events);
-    }
+        // Execute the callback associated with the fd
+        handler->callback(triggered_events_[i].events);
+      }
 
-    if (stop_)
-    {
-      return true;
+      if (stop_requested_)
+      {
+        return true;
+      }
     }
   }
 
@@ -113,28 +182,51 @@ void EpollEventLoop::drop_event(EvtId evt)
   }
 }
 
-void EpollEventLoop::stop_loop()
+bool EpollEventLoop::stop_loop() noexcept
 {
-  stop_ = true;
+  stop_requested_ = true;
 
   const uint64_t val = 1;
 
-  if (write(shutdown_fd_, &val, sizeof(val)) != sizeof(val))
+  while (write(shutdown_fd_, &val, sizeof(val)) != sizeof(val))
   {
-    throw std::runtime_error("Error occured while writing value to eventfd to break epoll_wait!");
+    auto err = errno;
+    if (err != EINTR)
+    {
+      return err == EAGAIN;
+    }
   }
+
+  return true;
 }
 
-bool EpollEventLoop::is_stopped()
+bool EpollEventLoop::stop_requested()
 {
-  return stop_.load();
+  return stop_requested_.load();
 }
 
 void EpollEventLoop::on_shutdown_event(uint32_t event_mask)
 {
+  (void)event_mask;
   // Consume the counter by reading the shutdown_fd_
   uint64_t val;
-  read(shutdown_fd_, &val, sizeof(val));
+
+  while (read(shutdown_fd_, &val, sizeof(val)) != sizeof(val))
+  {
+    auto err = errno;
+    if (err != EINTR)
+    {
+      if (err == EAGAIN)
+      {
+        return;
+      }
+      else
+      {
+        std::cerr << "Error (" << std::to_string(err) << ") occurred during shutdown event: " << std::strerror(err);
+        return;
+      }
+    }
+  }
 }
 
 bool EpollEvent::init(EpollEventLoop* event_loop, const Callback& callback)

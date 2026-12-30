@@ -7,7 +7,10 @@
 #include <functional>
 #include <vector>
 #include <unistd.h>
+#include <memory>
 #include <atomic>
+#include <cerrno>
+#include <cstring>
 
 using std::placeholders::_1;
 using Callback = std::function<void(uint32_t)>;
@@ -24,33 +27,27 @@ class EpollEventLoop
     using EvtId = EventContext*;
 
     EpollEventLoop();
-
     ~EpollEventLoop();
 
     bool register_event(EvtId* p_evt, int fd, uint32_t events, const Callback& callback);
-
     bool deregister_event(EvtId evt);
-
+    bool prepare_run() noexcept;
     bool run();
-
     void drop_event(EvtId evt);
-
-    void stop_loop();
-
-    bool is_stopped();
-
+    bool stop_loop() noexcept;
+    bool stop_requested();
     void on_shutdown_event(uint32_t event_mask);
 
   private:
     static constexpr size_t kMaxEventsPerIteration = 16;
     int epollfd = -1;
-    size_t n_events_ = 0;
+    std::vector<std::unique_ptr<EventContext>> events_;
     int n_triggered_events_ = 0;
     struct epoll_event triggered_events_[kMaxEventsPerIteration];
 
     EvtId shutdown_ctx = nullptr;
     int shutdown_fd_;
-    std::atomic<bool> stop_ = false;
+    std::atomic<bool> stop_requested_ = false;
 };
 
 class EpollEvent

@@ -190,12 +190,11 @@ class EdgeDetectionNode(Node):
       iterations=1
     )
 
-    # Dilate the clean lines to create a layer between the lines and free space
-    free_mask = self.make_free_space_mask(clean_lines, self.roi_mask)
-
     # Reapply mask to ensure no points outside of roi
     clean_lines = cv2.bitwise_and(clean_lines, self.roi_mask)
-    free_mask = cv2.bitwise_and(free_mask, self.roi_mask)
+
+    # Dilate the clean lines to create a layer between the lines and free space
+    free_mask = self.make_free_space_mask(clean_lines, self.roi_mask)
 
     line_points = self.image_to_depth(clean_lines, cv_depth, stride=1)
     free_space_points = self.image_to_depth(free_mask, cv_depth, stride=5)
@@ -203,22 +202,17 @@ class EdgeDetectionNode(Node):
     return line_points, free_space_points
 
   def publish_debug_img(self, cv_raw, raw_header):
-    # Pubished the masked *color* image
-    color_mask_cv = cv2.bitwise_and(cv_raw, cv_raw, mask=self.roi_mask)
-    color_mask_ros = Image()
-    color_mask_ros = self.bridge.cv2_to_imgmsg(color_mask_cv, 'bgr8')
-    color_mask_ros.header = raw_header
-    self.masked_img_pub.publish(color_mask_ros)
+    if self.masked_img_pub.get_subscription_count() != 0:
+      # Pubished the masked *color* image
+      color_mask_cv = cv2.bitwise_and(cv_raw, cv_raw, mask=self.roi_mask)
+      color_mask_ros = self.bridge.cv2_to_imgmsg(color_mask_cv, 'bgr8')
+      color_mask_ros.header = raw_header
+      self.masked_img_pub.publish(color_mask_ros)
 
   def publish_pc(self, depth_header, line_points, free_space_points):
     # Create and Publish PointCloud2
     lines_pc_msg = pc2.create_cloud_xyz32(depth_header, line_points)
     free_pc_msg = pc2.create_cloud_xyz32(depth_header, free_space_points)
-
-    lines_pc_msg.header.stamp = depth_header.stamp
-    lines_pc_msg.header.frame_id = depth_header.frame_id
-    free_pc_msg.header.stamp = depth_header.stamp
-    free_pc_msg.header.frame_id = depth_header.frame_id
 
     self.line_publisher.publish(lines_pc_msg)
     self.free_space_publisher.publish(free_pc_msg)

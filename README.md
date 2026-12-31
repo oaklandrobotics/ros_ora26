@@ -62,15 +62,13 @@ ros2 launch ora_launch robot.launch.py
 
 ## How to contribute
 
-TODO
+For more detailed guidelines, please see [Git Workflow & Contributing Guidelines](https://docs.ourobotics.org/software/contributing/git-workflow) posted on the [OU Robotics documentation site](https://docs.ourobotics.org/).
 
-### Fork the repo (or make a branch)
-
-### Write some code!
-This can be done in your IDE of choice, such as VS Code.
-
-### Commit and push the code
-
-### Open a pull request and have it reviewed
-
-### Merge it
+- Create a new branch off of `main` that follows an imperative naming scheme (e.g., `fix-odom-tf-leak`)
+- Write code that is follows the topic of the created branch
+  - Branches should be focused on a single topic
+  - This can be done in your IDE of choice, such as VS Code
+- Commit code using clear, imperative commit messages (e.g., `Add missing transform link between map and odom.`)
+- Push the code upstream to your branch
+- Open a pull request (PR) and have it reviewed by _at least_ one other member
+- Merge your code!

@@ -2,6 +2,8 @@
 import QtQuick
 import QtQuick.Layouts
 
+import "../theme"
+
 Item {
   id: root
 
@@ -10,9 +12,9 @@ Item {
   Rectangle {
     width: root.width
     height: root.height
-    radius: 8
-    color: "#192531"
-    border.color: "#30404D"
+    radius: 4
+    color: Theme.surface
+    border.color: Theme.border
     border.width: 1
 
     RowLayout {
@@ -24,26 +26,57 @@ Item {
         delegate: ColumnLayout {
           required property var modelData
           Layout.fillWidth: true
+          Layout.fillHeight: true
           Layout.preferredWidth: 0
           Layout.alignment: Qt.AlignTop
 
-          Text {
+          Rectangle {
             Layout.fillWidth: true
-            Layout.topMargin: 6
-            Layout.leftMargin: 8
-            font.pixelSize: 12
-            font.bold: true
-            color: "white"
-            text: modelData.title ?? "TITLE"
-            font.capitalization: Font.AllUppercase
-          }
+            implicitHeight: titleText.implicitHeight + 12
+            radius: 4
+            color: Theme.surfaceInset
+            Layout.leftMargin: 4
+            Layout.topMargin: 4
+            Layout.rightMargin: 4
 
-          Text {
-            Layout.fillWidth: true
-            Layout.leftMargin: 16
-            color: "white"
-            text: modelData.text ?? "INFO"
+            Text {
+              id: titleText
+
+              anchors.left: parent.left
+              anchors.leftMargin: 8
+              anchors.verticalCenter: parent.verticalCenter
+              font.pixelSize: 12
+              color: Theme.textSecondary
+              text: modelData.title ?? "TITLE"
+            }
           }
+          
+
+          ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            Text {
+              id: dataText
+
+              Layout.fillWidth: true
+              verticalAlignment: Text.AlignTop
+              horizontalAlignment: Text.AlignHCenter
+              color: Theme.textPrimary
+              text: modelData.text ?? "INFO"
+            }
+            Text {
+              id: unitText
+
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              verticalAlignment: Text.AlignTop
+              horizontalAlignment: Text.AlignHCenter
+              color: Theme.textMuted
+              text: modelData.unit ?? ""
+            }
+          }
+          
         }
       }
     }

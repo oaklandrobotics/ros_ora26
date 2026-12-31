@@ -5,11 +5,12 @@ import QtQuick.Layouts
 // import QtQuick.VirtualKeyboard
 import Ros2
 import "components"
+import "theme"
 
 ApplicationWindow {
   id: page
   title: "Erdferkel HMI"
-  color: "#101821"
+  color: Theme.background
   width: 1024
   height: 600
 
@@ -29,8 +30,18 @@ ApplicationWindow {
 
   property var position: tfTransform.translation
 
+  Subscription {
+    id: robotStateSubscriber
+    topic: "/robot_state"
+  }
+
+  property bool autonState: robotStateSubscriber.message?.autonomous_state ?? false
+  property bool estopState: robotStateSubscriber.message?.estop_state ?? true
+
   property real cmdVelX: cmdVelSubscriber.message?.twist?.linear?.x ?? 0.0
   property real actVelX: odomSubscriber.message?.twist?.twist?.linear?.x ?? 0.0
+  property real cmdVelYaw: cmdVelSubscriber.message?.twist?.angular?.z ?? 0.0
+  property real actVelYaw: odomSubscriber.message?.twist?.twist?.angular?.z ?? 0.0
 
   Subscription {
     id: cmdVelSubscriber
@@ -54,106 +65,132 @@ ApplicationWindow {
   function extractYaw(q) {
     return Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
   }
-  
-  GridLayout {
-    id: grid
-    anchors.leftMargin: 20
-    anchors.rightMargin: 20
+
+  ColumnLayout
+  {
     anchors.fill: parent
-    columns: 2
-    rows: 3
 
-    Canvas {
-      Layout.row: 0
-      Layout.column: 0
-      Layout.fillHeight: true
+    Header {
+      id: header
+
       Layout.fillWidth: true
-      Layout.margins: 4
-      Layout.preferredWidth: grid.width / 2
-
-      onPaint: {
-        var ctx = getContext("2d")
-        ctx.resetTransform()
-        ctx.fillStyle = "#192531"
-        ctx.fillRect(0, 0, width, height)
-        var posX = ((width / 2) + tfTransform.translation.x * width / 120)
-        var posY = ((height / 2) - tfTransform.translation.y * height / 110)
-        ctx.save()
-        ctx.translate(posX, posY)
-        ctx.rotate(1.57 - extractYaw(tfTransform.rotation))
-        ctx.beginPath()
-        ctx.fillStyle = "rgb(255, 0, 0)"
-        ctx.lineTo(8, 2)
-        ctx.lineTo(-8, 2)
-        ctx.lineTo(0, -6)
-        ctx.closePath()
-        ctx.fill()
-        ctx.fillStyle = "rgb(0, 0, 255)"
-        ctx.fillRect(-8, 2, 16, 4)
-        ctx.restore() // Restore untransformed state
-        ctx.translate(width / 2, height / 2)
-        ctx.fillStyle = "rgb(0, 0, 0)"
-        ctx.fillRect(-2, -2, 4, 4)
-      }
-
-      Timer {
-        interval: 32; running: true; repeat: true
-        onTriggered: parent.requestPaint()
-      }
+      Layout.preferredHeight: 28 + 20
+      Layout.leftMargin: 20
+      Layout.rightMargin: 20
+      autonState: page.autonState
     }
 
-    ColumnLayout {
-      Layout.column: 0
-      Layout.row: 1
-      Layout.preferredWidth: grid.width / 2
+    GridLayout {
+      id: grid
 
-      RowLayout {
-        Layout.alignment: Qt.AlignLeft
-        Layout.leftMargin: 4
-        Layout.rightMargin: 4
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      Layout.leftMargin: 20
+      Layout.rightMargin: 20
+      columns: 2
+      rows: 3
 
-        DynamicCard {
-          Layout.preferredHeight: 100
-          Layout.preferredWidth: grid.width / 8
-          entries: [
-            { title: "Position", text: printVector3(position) }
-          ]
+      Canvas {
+        Layout.row: 0
+        Layout.column: 0
+        Layout.fillHeight: true
+        Layout.fillWidth: true
+        Layout.bottomMargin: 4
+        Layout.preferredWidth: grid.width / 2
+
+        onPaint: {
+          var ctx = getContext("2d")
+          ctx.resetTransform()
+          ctx.fillStyle = Theme.surfaceRaised
+          ctx.fillRect(0, 0, width, height)
+          var posX = ((width / 2) + tfTransform.translation.x * width / 120)
+          var posY = ((height / 2) - tfTransform.translation.y * height / 110)
+          ctx.save()
+          ctx.translate(posX, posY)
+          ctx.rotate(1.57 - extractYaw(tfTransform.rotation))
+          ctx.beginPath()
+          ctx.fillStyle = "rgb(255, 0, 0)"
+          ctx.lineTo(8, 2)
+          ctx.lineTo(-8, 2)
+          ctx.lineTo(0, -6)
+          ctx.closePath()
+          ctx.fill()
+          ctx.fillStyle = "rgb(0, 0, 255)"
+          ctx.fillRect(-8, 2, 16, 4)
+          ctx.restore() // Restore untransformed state
+          ctx.translate(width / 2, height / 2)
+          ctx.fillStyle = "rgb(0, 0, 0)"
+          ctx.fillRect(-2, -2, 4, 4)
         }
 
-        DynamicCard {
-          Layout.preferredHeight: 100
-          Layout.preferredWidth: grid.width / 8
-          entries : [
-            { title: "Orientation", text: printRotation(tfTransform.rotation)}
-          ]
-        }
-
-        DynamicCard {
-          Layout.preferredHeight: 100
-          Layout.preferredWidth: grid.width / 4
-          entries : [
-            { title: "cmd_vel", text: page.cmdVelX.toFixed(3) + " m/s"},
-            { title: "actual vel", text: page.actVelX.toFixed(3)+ " m/s"}
-          ]
+        Timer {
+          interval: 32; running: true; repeat: true
+          onTriggered: parent.requestPaint()
         }
       }
 
-      Text {
-        color: "white"
-        function pad(val) {
-          return val < 10 ? '0' + val : val
+      ColumnLayout {
+        Layout.column: 0
+        Layout.row: 1
+        Layout.preferredWidth: grid.width / 2
+
+        RowLayout {
+          Layout.alignment: Qt.AlignLeft
+          Layout.leftMargin: 4
+          Layout.rightMargin: 4
+
+          DynamicCard {
+            Layout.preferredHeight: 100
+            Layout.preferredWidth: grid.width / 8
+            entries: [
+              { title: "Position", text: printVector3(position) }
+            ]
+          }
+
+          DynamicCard {
+            Layout.preferredHeight: 100
+            Layout.preferredWidth: grid.width / 8
+            entries : [
+              { title: "Orientation", text: printRotation(tfTransform.rotation)}
+            ]
+          }
+
+          DynamicCard {
+            Layout.preferredHeight: 100
+            Layout.preferredWidth: grid.width / 4
+            entries : [
+              { title: "cmd_vel x", text: page.cmdVelX.toFixed(3), unit: "m/s"},
+              { title: "actual vel x", text: page.actVelX.toFixed(3), unit: "m/s"}
+            ]
+          }
+          DynamicCard {
+            Layout.preferredHeight: 100
+            Layout.preferredWidth: grid.width / 4
+            entries : [
+              { title: "cmd_vel yaw", text: page.cmdVelYaw.toFixed(3), unit: "rad/s"},
+              { title: "actual vel yaw", text: page.actVelYaw.toFixed(3), unit: "rad/s"}
+            ]
+          }
         }
 
-        function printDateTime(d) {
-          return pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getYear()
-              + " " + pad(d.getHours()) + ":" + pad(d.getMinutes())
-              + ":" + pad(d.getSeconds()) + "." + d.getMilliseconds()
-        }
+        Text {
+          color: Theme.textSecondary
+          function pad(val) {
+            return val < 10 ? '0' + val : val
+          }
 
-        text: "Last update: " + printDateTime(tfTransform.message.header.stamp.toJSDate())
+          function printDateTime(d) {
+            return pad(d.getMonth() + 1) + "/" + pad(d.getDate()) + "/" + d.getYear()
+                + " " + pad(d.getHours()) + ":" + pad(d.getMinutes())
+                + ":" + pad(d.getSeconds()) + "." + d.getMilliseconds()
+          }
+
+          text: "Last update: " + printDateTime(tfTransform.message.header.stamp.toJSDate())
+        }
       }
     }
   }
+  
 
 
   // InputPanel {
